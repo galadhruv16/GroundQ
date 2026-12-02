@@ -941,8 +941,10 @@ export function ProjectQuestionsPage({
         return scoreB - scoreA;
       }
       if (sortOrder === 'difficulty') {
-        const diffRank = (s?: string) =>
-          s === 'HARD' ? 3 : s === 'MEDIUM' ? 2 : 1;
+        const diffRank = (s?: string) => {
+          const upper = (s || '').toUpperCase();
+          return upper === 'HARD' ? 3 : upper === 'MEDIUM' ? 2 : 1;
+        };
         return (
           diffRank(b.current_version?.difficulty_levels?.slug) -
           diffRank(a.current_version?.difficulty_levels?.slug)

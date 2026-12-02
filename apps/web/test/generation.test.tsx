@@ -149,7 +149,7 @@ describe('ProjectGenerationPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('calibrates generation parameters when PYQ Blueprint Synthesis preset is selected', () => {
+  it('prompts user to upload a PYQ when PYQ Blueprint Synthesis is selected without analyzed PYQs', () => {
     renderGenerationPage();
 
     const pyqCard = screen.getByText('PYQ Blueprint Synthesis').closest('button');
@@ -159,19 +159,9 @@ describe('ProjectGenerationPage', () => {
       fireEvent.click(pyqCard);
     }
 
-    // Verify Active Exam Blueprint banner
-    expect(screen.getByText(/Active Exam Blueprint:/i)).toBeInTheDocument();
-
-    // Verify Academic Grounding Subordination Invariant (PRD §11 & §25)
     expect(
-      screen.getByText(/Grounding Subordination Invariant \(PRD §11 & §25\):/i),
+      screen.getByText(/No analyzed PYQ paper found\. Upload a Past Year Question Paper \(PYQ\) in Resources first\./i),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/All newly synthesized questions will be grounded strictly in your current syllabus notes/i),
-    ).toBeInTheDocument();
-
-    // Verify PYQ Focus Areas
-    expect(screen.getByText('PYQ Focus Areas:')).toBeInTheDocument();
   });
 
   it('rebalancePercentages auto-balances to strictly 100% across all slider changes', () => {

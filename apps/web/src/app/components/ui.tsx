@@ -401,6 +401,15 @@ export function SiteHeader() {
               {item.label}
             </a>
           ))}
+          {!isAuthenticated && (
+            <Link
+              className="md:hidden"
+              to="/sign-in"
+              onClick={() => setOpen(false)}
+            >
+              Sign in
+            </Link>
+          )}
         </nav>
         <div className="header-actions">
           {isAuthenticated ? (
@@ -447,8 +456,8 @@ export function PortalHeader() {
         <Logo />
       </div>
       <nav aria-label="Research portal navigation" className="portal-nav">
-        <a href="/">Overview</a>
-        <a href="#documentation">Documentation</a>
+        <Link to="/">Overview</Link>
+        <Link to="/#workflow">Documentation</Link>
         <Link to="/">Return to Home</Link>
       </nav>
       <span aria-hidden="true" className="portal-account-mark">
@@ -462,15 +471,15 @@ export function PortalFooter() {
   return (
     <footer className="portal-footer">
       <span>
-        © 2025 GroundQ Academic Systems. Precision Grounded Reasoning.
+        © 2026 GroundQ Academic Systems. Precision Grounded Reasoning.
       </span>
       <span className="portal-status">
         ◉ SOURCE 100% Academic Grounding Verified
       </span>
       <div>
-        <a href="#legal">Intellectual Privacy</a>
-        <a href="#terms">Terms of Inquiry</a>
-        <a href="#logs">Peer Audit Logs</a>
+        <Link to="/#features">Features</Link>
+        <Link to="/#validation">Validation</Link>
+        <Link to="/#workflow">Workflow</Link>
       </div>
     </footer>
   );
@@ -528,11 +537,12 @@ export function PortalField({
     <label className="portal-field" htmlFor={id}>
       <span>
         {label}
-        {action && (
-          <a href={action === 'Forgot password?' ? '/password-recovery' : '#'}>
-            {action}
-          </a>
-        )}
+        {action &&
+          (action === 'Forgot password?' ? (
+            <Link to="/password-recovery">{action}</Link>
+          ) : (
+            <span className="portal-field-badge">{action}</span>
+          ))}
       </span>
       <input
         id={id}

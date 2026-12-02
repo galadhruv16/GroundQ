@@ -201,6 +201,7 @@ export function ProjectResourcesPage({
   const [analyzingPyqResourceId, setAnalyzingPyqResourceId] = useState<string | null>(null);
   const [activePyqPattern, setActivePyqPattern] = useState<PyqAnalysisPattern | null>(null);
   const [showPyqBlueprintModal, setShowPyqBlueprintModal] = useState(false);
+  const [pyqAnalysisError, setPyqAnalysisError] = useState<string | null>(null);
 
   // Accessible element IDs
   const searchInputId = useId();
@@ -210,6 +211,7 @@ export function ProjectResourcesPage({
   const handleAnalyzePyq = async (res: ResourceItem) => {
     if (!projectId) return;
     setAnalyzingPyqResourceId(res.id);
+    setPyqAnalysisError(null);
     try {
       const resPayload = await apiRequest(
         `/projects/${projectId}/resources/${res.id}/analyze-pyq`,
@@ -218,66 +220,19 @@ export function ProjectResourcesPage({
       if (resPayload.data) {
         setActivePyqPattern(resPayload.data);
         setShowPyqBlueprintModal(true);
+      } else {
+        setPyqAnalysisError(
+          `No blueprint pattern was returned for "${res.original_filename}".`,
+        );
       }
-    } catch {
-      // In demo or fallback environments, provide an academically grounded blueprint
-      const fallbackMock: PyqAnalysisPattern = {
-        analyzed_at: new Date().toISOString(),
-        bloom_distribution: {
-          analyze: 30,
-          apply: 35,
-          create: 5,
-          evaluate: 10,
-          remember: 10,
-          understand: 10,
-        },
-        detected_marks_total: 100,
-        difficulty_distribution: {
-          easy: 20,
-          hard: 35,
-          medium: 45,
-        },
-        format_distribution: {
-          long_answer: 25,
-          mcq: 45,
-          short_answer: 30,
-        },
-        recurring_themes: [
-          'Mutual exclusion & distributed lock synchronization',
-          'Banker\'s Algorithm safe sequence verification',
-          'Virtual memory page replacement anomalies (Belady)',
-        ],
-        resource_id: res.id,
-        resource_name: res.original_filename,
-        sections: [
-          {
-            format: 'MCQ & Objective',
-            marks_per_question: 2,
-            question_count: 10,
-            title: 'Part A: Foundational Concepts',
-          },
-          {
-            format: 'Short Answer & Problem Solving',
-            marks_per_question: 10,
-            question_count: 4,
-            title: 'Part B: Applied Analysis',
-          },
-          {
-            format: 'Long Answer & Synthesis',
-            marks_per_question: 20,
-            question_count: 2,
-            title: 'Part C: Design & Proofs',
-          },
-        ],
-        topic_distribution: {
-          'Deadlocks & Synchronization': 40,
-          'Distributed Consensus & RPC': 35,
-          'Virtual Memory & Paging': 25,
-        },
-        total_detected_questions: 16,
-      };
-      setActivePyqPattern(fallbackMock);
-      setShowPyqBlueprintModal(true);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Failed to analyze exam blueprint pattern.';
+      setPyqAnalysisError(
+        `Could not analyze "${res.original_filename}": ${message}`,
+      );
     } finally {
       setAnalyzingPyqResourceId(null);
     }
@@ -1058,6 +1013,25 @@ export function ProjectResourcesPage({
             )}
 
             {/* Main Table View */}
+            {pyqAnalysisError && (
+              <div
+                className="p-3.5 rounded-lg bg-error-container/80 text-on-error-container border border-error/30 flex items-center justify-between gap-3 text-body-sm"
+                role="alert"
+              >
+                <div className="flex items-center gap-2">
+                  <Icon name="alert" size={16} />
+                  <span>{pyqAnalysisError}</span>
+                </div>
+                <button
+                  aria-label="Dismiss error"
+                  className="p-1 rounded hover:bg-black/10 transition-colors"
+                  onClick={() => setPyqAnalysisError(null)}
+                  type="button"
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            )}
             {activeView !== 'empty' && (
               <div className="flex flex-col gap-4">
                 {/* Search & Filter Ribbon */}

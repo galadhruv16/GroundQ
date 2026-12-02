@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Link,
   useNavigate,
@@ -172,10 +172,26 @@ export function ProjectGenerationPage() {
   const [newPresetName, setNewPresetName] = useState('');
   const [newPresetDesc, setNewPresetDesc] = useState('');
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 4000);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Available question styles
   const AVAILABLE_STYLES = [
@@ -348,13 +364,16 @@ export function ProjectGenerationPage() {
           topics: loadedTopics,
         });
 
-        // Initialize topic weights and select all modules and subtopics by default
+        // Initialize topic weights evenly (summing to 100%) and select all modules and subtopics by default
         const initialWeights: Record<string, number> = {};
         const initialSelected = new Set<string>();
+        const topicCount = loadedTopics.length;
+        const baseShare = topicCount > 0 ? Math.floor(100 / topicCount) : 0;
+        const remainder = topicCount > 0 ? 100 - baseShare * topicCount : 0;
         loadedTopics.forEach((t, idx) => {
           initialSelected.add(t.id);
           (t.subtopics ?? []).forEach((s) => initialSelected.add(s.id));
-          initialWeights[t.id] = idx === 0 ? 40 : idx === 1 ? 35 : 25;
+          initialWeights[t.id] = baseShare + (idx < remainder ? 1 : 0);
         });
         setTopicWeights(initialWeights);
         setSelectedTopicIds(initialSelected);
@@ -394,8 +413,12 @@ export function ProjectGenerationPage() {
                 setPyqPatterns([singlePyqRes.data]);
                 applyPyqPattern(singlePyqRes.data);
               }
-            } catch {
-              // fallback
+            } catch (pyqErr) {
+              showToast(
+                pyqErr instanceof Error
+                  ? `PYQ blueprint analysis failed: ${pyqErr.message}`
+                  : 'Failed to analyze the selected PYQ blueprint.',
+              );
             }
           }
         } catch {
@@ -493,7 +516,9 @@ export function ProjectGenerationPage() {
 
   // Handle Preset selection
   const handleSelectPreset = (presetName: string) => {
-    setActivePresetName(presetName);
+    if (presetName !== 'PYQ Blueprint Synthesis') {
+      setActivePresetName(presetName);
+    }
 
     if (presetName === 'Balanced Exam Prep') {
       setQuestionCount(15);
@@ -538,62 +563,9 @@ export function ProjectGenerationPage() {
       if (pyqPatterns.length > 0) {
         applyPyqPattern(selectedPyqPattern || pyqPatterns[0]!);
       } else {
-        const fallbackPyq: PyqAnalysisPattern = {
-          analyzed_at: new Date().toISOString(),
-          bloom_distribution: {
-            analyze: 30,
-            apply: 35,
-            create: 5,
-            evaluate: 10,
-            remember: 10,
-            understand: 10,
-          },
-          detected_marks_total: 100,
-          difficulty_distribution: {
-            easy: 20,
-            hard: 35,
-            medium: 45,
-          },
-          format_distribution: {
-            long_answer: 25,
-            mcq: 45,
-            short_answer: 30,
-          },
-          recurring_themes: [
-            'Mutual exclusion & distributed synchronization',
-            "Banker's Algorithm safe sequence verification",
-            'Virtual memory page replacement anomalies',
-          ],
-          resource_id: 'demo-pyq',
-          resource_name: 'CS842_Midterm_Exam_Solutions.pdf',
-          sections: [
-            {
-              format: 'MCQ & Objective',
-              marks_per_question: 2,
-              question_count: 10,
-              title: 'Part A: Foundational Concepts',
-            },
-            {
-              format: 'Short Answer & Problem Solving',
-              marks_per_question: 10,
-              question_count: 4,
-              title: 'Part B: Applied Analysis',
-            },
-            {
-              format: 'Long Answer & Synthesis',
-              marks_per_question: 20,
-              question_count: 2,
-              title: 'Part C: Design & Proofs',
-            },
-          ],
-          topic_distribution: {
-            'Deadlocks & Synchronization': 40,
-            'Distributed Consensus & RPC': 35,
-            'Virtual Memory & Paging': 25,
-          },
-          total_detected_questions: 16,
-        };
-        applyPyqPattern(fallbackPyq);
+        showToast(
+          'No analyzed PYQ paper found. Upload a Past Year Question Paper (PYQ) in Resources first.',
+        );
       }
     } else {
       showToast('Custom Blueprint unlocked for manual calibration.');
@@ -1172,6 +1144,26 @@ export function ProjectGenerationPage() {
                           if (cfg.question_count)
                             setQuestionCount(cfg.question_count);
                           if (cfg.bloom) setBloomDistribution(cfg.bloom);
+                          if (cfg.difficulty) {
+                            setDifficultyWeights({
+                              easy: cfg.difficulty.easy ?? 20,
+                              hard: cfg.difficulty.hard ?? 30,
+                              medium: cfg.difficulty.medium ?? 50,
+                            });
+                          }
+                          if (cfg.types) setTypeWeights(cfg.types);
+                          if (cfg.styles) setStylesWeights(cfg.styles);
+                          if (cfg.duplicate_policy) {
+                            setStrictDeduplication(
+                              cfg.duplicate_policy === 'PREVENT',
+                            );
+                          }
+                          if (cfg.model_provider) {
+                            setTargetProvider(cfg.model_provider);
+                          }
+                          if (cfg.model_name) {
+                            setTargetModel(cfg.model_name);
+                          }
                           showToast(
                             `Loaded custom preset: ${customPreset.name}`,
                           );

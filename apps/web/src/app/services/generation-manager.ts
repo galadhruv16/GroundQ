@@ -159,7 +159,17 @@ class GenerationManager {
           `${this.apiBaseUrl}/api/v1/projects/${projectId}/generation-runs/${runId}`,
           { headers },
         );
-        if (!response.ok) return;
+        if (!response.ok) {
+          if (
+            response.status === 401 ||
+            response.status === 403 ||
+            response.status === 404
+          ) {
+            clearInterval(timer);
+            this.pollTimers.delete(projectId);
+          }
+          return;
+        }
 
         const payload = await response.json();
         const run = payload.data;

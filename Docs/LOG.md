@@ -4,6 +4,58 @@ This file records the actual implementation state of the project.
 
 Agents must read this file before making changes.
 
+## [2026-12-02] — Pre-Presentation End-to-End Audit, Bug Fixes, and Resilience Hardening
+
+### Type
+Bug Fix / UI Polish / Reliability / Leak Prevention
+
+### Status
+Implemented, verified with live browser inspection, monorepo typecheck, unit tests, and production build.
+
+### Changes & Fixes
+1. **Landing Page Interactivity & Navigation (`apps/web/src/app/pages/LandingPage.tsx`, `apps/web/src/styles/index.css`)**:
+   - Made the `QuestionBlueprint` preview interactive: Question Type (`Mixed`, `MCQ`, `Short answer`), Difficulty (`Easy`, `Medium`, `Hard`), and Bloom Taxonomy chips (`Remember`–`Create`) now update live selection state and the Configuration Summary.
+   - Wired the `"Save blueprint"` button to navigate to `/app` (when authenticated) or `/sign-in` (when unauthenticated).
+   - Fixed `"Explore the workspace"` CTA to route to `/app` when authenticated.
+2. **Auth Portal & Mobile Header Cleanup (`apps/web/src/app/components/ui.tsx`, `apps/web/src/app/pages/AuthPages.tsx`)**:
+   - Added a mobile-only `Sign in` link inside `.main-nav` so narrow/mobile viewports can access Sign in from the menu drawer.
+   - Replaced dead `href="#"` and `#documentation`/`#legal`/`#terms`/`#logs`/`#privacy` links with valid routes (`/#workflow`, `/#features`, `/#validation`) and non-link informational badges (`.portal-field-badge`).
+   - Replaced the hardcoded `"Strong"` password meter on `/sign-up` with live password strength calculation (`Enter password`, `Weak`, `Fair`, `Strong`).
+   - Updated portal footer copyright year from `2025` to `2026`.
+3. **PYQ Blueprint Error Surfacing (`apps/web/src/app/pages/ProjectResourcesPage.tsx`, `apps/web/src/app/pages/ProjectGenerationPage.tsx`)**:
+   - Removed silent hardcoded `CS842` mock fallbacks when PYQ analysis fails or no PYQ resources exist; surfaced explicit error alerts and user guidance instead.
+4. **Generation Studio & Question Bank Fixes (`apps/web/src/app/pages/ProjectGenerationPage.tsx`, `apps/web/src/app/pages/ProjectQuestionsPage.tsx`, `apps/web/src/app/services/generation-manager.ts`)**:
+   - Fixed custom saved preset loading to restore all blueprint fields (`difficulty`, `types`, `styles`, `duplicate_policy`, `model_provider`, `model_name`) in addition to `question_count` and `bloom`.
+   - Fixed initial topic weight allocation to distribute evenly summing to 100%.
+   - Fixed `ProjectQuestionsPage` difficulty sorting (`diffRank`) to normalize slug casing (`toUpperCase()`).
+   - Hardened `GenerationManager.startPolling` to stop polling on permanent `401`/`403`/`404` responses and added timer cleanup for `showToast` in `ProjectGenerationPage`.
+
+---
+
+## [2026-12-02] — Pinned pnpm Script Repair
+
+### Type
+Developer Experience / Configuration
+
+### Status
+Implemented
+
+### Summary
+Updated root workspace scripts to invoke pnpm through Corepack so they consistently use the repository-pinned pnpm version.
+
+### Files
+- `package.json`
+- `docs/LOG.md`
+
+### Technical Details
+The local environment exposed a newer runtime pnpm through `PATH`, while the workspace installation was created with pnpm 9.15.5. Bare `pnpm` calls inside root scripts selected the incompatible runtime and attempted to purge `node_modules`. Scripts now use `corepack pnpm`, which resolves the version declared in `packageManager`.
+
+### Tests
+- `corepack pnpm typecheck` — passed across contracts, API, and web.
+- `corepack pnpm dev` — started successfully.
+- `GET http://localhost:3001/api/v1/health` — returned 200 with the GroundQ API health response.
+- `GET http://localhost:5173/` — returned 200.
+
 ## [2026-11-07] — GroundQ Workspace Project Rename (Edit) and Archive-First Deletion Controls
 
 ### Type

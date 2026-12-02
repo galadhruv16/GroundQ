@@ -8,15 +8,15 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm run dev:prepare && pnpm --parallel --filter @groundq/web --filter @groundq/api dev",
-    "dev:prepare": "pnpm --filter @groundq/contracts build && node scripts/check-dev-ports.mjs",
-    "build": "pnpm -r --workspace-concurrency=1 build",
+    "dev": "corepack pnpm run dev:prepare && corepack pnpm --parallel --filter @groundq/web --filter @groundq/api dev",
+    "dev:prepare": "corepack pnpm --filter @groundq/contracts build && node scripts/check-dev-ports.mjs",
+    "build": "corepack pnpm -r --workspace-concurrency=1 build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
-    "test": "pnpm -r --workspace-concurrency=1 test",
-    "test:e2e": "pnpm exec playwright test"
+    "typecheck": "corepack pnpm -r --workspace-concurrency=1 typecheck",
+    "test": "corepack pnpm -r --workspace-concurrency=1 test",
+    "test:e2e": "corepack pnpm exec playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

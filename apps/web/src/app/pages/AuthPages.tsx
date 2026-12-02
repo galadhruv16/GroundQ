@@ -200,6 +200,32 @@ export function CreateAccountPage() {
     }
   };
 
+  const hasMinLen = password.length >= 8;
+  const hasMixedCase = /[a-z]/.test(password) && /[A-Z]/.test(password);
+  const hasSymbolOrDigit = /[^A-Za-z0-9]/.test(password) || /\d/.test(password);
+  const strengthScore =
+    password.length === 0
+      ? 0
+      : (hasMinLen ? 2 : 1) +
+        (hasMixedCase ? 1 : 0) +
+        (hasSymbolOrDigit ? 1 : 0);
+  const strengthClass =
+    strengthScore === 0
+      ? ''
+      : strengthScore <= 1
+        ? 'is-weak'
+        : strengthScore <= 3
+          ? 'is-fair'
+          : 'is-strong';
+  const strengthLabel =
+    strengthScore === 0
+      ? 'Enter password'
+      : strengthScore <= 1
+        ? 'Weak'
+        : strengthScore <= 3
+          ? 'Fair'
+          : 'Strong';
+
   return (
     <AuthShell>
       <section
@@ -265,11 +291,13 @@ export function CreateAccountPage() {
             type="password"
           />
           <div aria-label="Password strength" className="password-meter">
-            <span />
-            <span />
-            <span />
-            <span />
-            <small>Strong</small>
+            {[1, 2, 3, 4].map((bar) => (
+              <span
+                key={bar}
+                className={strengthScore >= bar ? strengthClass : ''}
+              />
+            ))}
+            <small className={strengthClass}>{strengthLabel}</small>
           </div>
           <div className="password-rules">
             <span>8+ chars</span>
@@ -315,9 +343,8 @@ export function CreateAccountPage() {
           </button>
         </form>
         <p className="portal-legal">
-          By continuing, you agree to GroundQ&apos;s{' '}
-          <a href="#terms">Terms of Service</a> and{' '}
-          <a href="#privacy">Privacy Policy</a>.
+          Local-first academic workspace · Grounded in your uploaded study
+          resources.
         </p>
         <p className="portal-switch">
           Already have an account? <Link to="/sign-in">Sign in</Link>

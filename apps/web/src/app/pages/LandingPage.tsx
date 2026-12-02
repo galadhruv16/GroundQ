@@ -1,9 +1,42 @@
 import { useEffect, useState } from 'react';
 import { Icon, Logo, SectionEyebrow, SiteHeader } from '../components/ui';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { getSupabaseClient } from '../../lib/supabase';
 
-function QuestionBlueprint() {
+const BLUEPRINT_TYPES = ['Mixed', 'MCQ', 'Short answer'] as const;
+const BLUEPRINT_DIFFICULTIES = ['Easy', 'Medium', 'Hard'] as const;
+const BLUEPRINT_BLOOMS = [
+  'Remember',
+  'Understand',
+  'Apply',
+  'Analyze',
+  'Evaluate',
+  'Create',
+] as const;
+
+function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
+  const navigate = useNavigate();
+  const [selectedType, setSelectedType] = useState<(typeof BLUEPRINT_TYPES)[number]>('Mixed');
+  const [selectedDifficulty, setSelectedDifficulty] =
+    useState<(typeof BLUEPRINT_DIFFICULTIES)[number]>('Medium');
+  const [selectedBlooms, setSelectedBlooms] = useState<Set<string>>(
+    () => new Set(['Apply', 'Analyze', 'Evaluate']),
+  );
+
+  const toggleBloom = (bloom: string) => {
+    setSelectedBlooms((prev) => {
+      const next = new Set(prev);
+      if (next.has(bloom)) {
+        if (next.size > 1) next.delete(bloom);
+      } else {
+        next.add(bloom);
+      }
+      return next;
+    });
+  };
+
+  const difficultyIndex = BLUEPRINT_DIFFICULTIES.indexOf(selectedDifficulty);
+
   return (
     <div className="blueprint-window window-shadow">
       <div className="window-toolbar">
@@ -31,23 +64,43 @@ function QuestionBlueprint() {
           <div className="blueprint-grid">
             <div className="blueprint-field">
               <span className="field-label">QUESTION TYPE</span>
-              <div className="segmented">
-                <span className="selected">Mixed</span>
-                <span>MCQ</span>
-                <span>Short answer</span>
+              <div className="segmented" role="group" aria-label="Question type">
+                {BLUEPRINT_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={selectedType === type ? 'selected' : ''}
+                    onClick={() => setSelectedType(type)}
+                  >
+                    {type}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="blueprint-field">
               <span className="field-label">DIFFICULTY</span>
-              <div className="difficulty-bars">
-                <span />
-                <span />
-                <span className="muted" />
+              <div className="difficulty-bars" role="group" aria-label="Difficulty level">
+                {BLUEPRINT_DIFFICULTIES.map((diff, idx) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    aria-label={`Set difficulty to ${diff}`}
+                    className={idx > difficultyIndex ? 'muted' : ''}
+                    onClick={() => setSelectedDifficulty(diff)}
+                  />
+                ))}
               </div>
               <div className="difficulty-labels">
-                <b>Easy</b>
-                <b>Medium</b>
-                <b>Hard</b>
+                {BLUEPRINT_DIFFICULTIES.map((diff) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    className={selectedDifficulty === diff ? 'is-active' : ''}
+                    onClick={() => setSelectedDifficulty(diff)}
+                  >
+                    {diff}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -72,24 +125,28 @@ function QuestionBlueprint() {
           </div>
           <div className="blueprint-field">
             <span className="field-label">BLOOM TAXONOMY</span>
-            <div className="bloom-row">
-              <span>Remember</span>
-              <span>Understand</span>
-              <span className="active">Apply</span>
-              <span className="active">Analyze</span>
-              <span className="active">Evaluate</span>
-              <span>Create</span>
+            <div className="bloom-row" role="group" aria-label="Bloom taxonomy levels">
+              {BLUEPRINT_BLOOMS.map((bloom) => (
+                <button
+                  key={bloom}
+                  type="button"
+                  className={selectedBlooms.has(bloom) ? 'active' : ''}
+                  onClick={() => toggleBloom(bloom)}
+                >
+                  {bloom}
+                </button>
+              ))}
             </div>
           </div>
         </div>
         <aside className="blueprint-side">
           <span className="micro-label">CONFIGURATION SUMMARY</span>
           <div className="summary-number">20</div>
-          <p>questions targeted</p>
+          <p>questions targeted · {selectedType}</p>
           <div className="summary-rule" />
           <div className="summary-row">
             <span>Cognitive load</span>
-            <b>Medium</b>
+            <b>{selectedDifficulty}</b>
           </div>
           <div className="summary-row">
             <span>Grounding</span>
@@ -99,7 +156,11 @@ function QuestionBlueprint() {
             <span>Duplicates</span>
             <b>Strict</b>
           </div>
-          <button className="button button-dark" type="button">
+          <button
+            className="button button-dark"
+            onClick={() => navigate(isAuthenticated ? '/app' : '/sign-in')}
+            type="button"
+          >
             Save blueprint <Icon name="arrow" size={15} />
           </button>
         </aside>
@@ -380,7 +441,7 @@ export function LandingPage() {
                 precise control over the variables that shape a useful question.
               </p>
             </div>
-            <QuestionBlueprint />
+            <QuestionBlueprint isAuthenticated={isAuthenticated} />
           </div>
         </section>
         <section className="section question-section" id="validation">
@@ -551,8 +612,14 @@ export function LandingPage() {
                 Every generated question remains connected to its source
                 evidence, validation history, and version trail.
               </p>
-              <Link className="button button-dark" to="/sign-in">
-                Explore the workspace <Icon name="arrow" size={16} />
+              <Link
+                className="button button-dark"
+                to={isAuthenticated ? '/app' : '/sign-in'}
+              >
+                {isAuthenticated
+                  ? 'Explore the workspace'
+                  : 'Explore the workspace'}{' '}
+                <Icon name="arrow" size={16} />
               </Link>
             </div>
             <div className="bank-preview">

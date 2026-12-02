@@ -236,23 +236,10 @@ describe('ProjectResourcesPage', () => {
 
     fireEvent.click(analyzeBtn);
 
-    // Verify modal appears
+    // Without an authenticated session / API response, an explicit error alert is surfaced instead of fake mock data
     expect(
-      await screen.findByText('Exam Blueprint Analysis'),
+      await screen.findByText(/Could not analyze "Midterm_Exam_2024_Paper\.pdf"/i),
     ).toBeInTheDocument();
-    expect(screen.getByText('PYQ PATTERN')).toBeInTheDocument();
-    expect(screen.getByText(/Total Questions/i)).toBeInTheDocument();
-    expect(screen.getByText(/Detected Marks/i)).toBeInTheDocument();
-    expect(screen.getByText("Bloom's Cognitive Demands")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Apply Blueprint to Generation Studio/i),
-    ).toBeInTheDocument();
-
-    // Close modal
-    const closeBtn = screen.getByRole('button', {
-      name: /Close blueprint modal/i,
-    });
-    fireEvent.click(closeBtn);
     expect(
       screen.queryByText('Exam Blueprint Analysis'),
     ).not.toBeInTheDocument();
