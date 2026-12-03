@@ -4,6 +4,65 @@ This file records the actual implementation state of the project.
 
 Agents must read this file before making changes.
 
+## [2026-12-03] — Single-Command Project Launcher (`npm start`)
+
+### Type
+Developer Experience / Runtime Orchestration / Documentation
+
+### Status
+Implemented and verified live in Windows PowerShell.
+
+### Changes
+- Added [scripts/start-groundq.mjs](file:///c:/Users/Dhruv%20Gala/Desktop/QuestionGeneration/scripts/start-groundq.mjs) and wired `"start": "node scripts/start-groundq.mjs"` in `package.json`:
+  - Checks IPv4 (`127.0.0.1`) and IPv6 (`::1`) availability on ports `3001` and `5173`.
+  - Probes local Ollama (`http://127.0.0.1:11434/api/tags`) and automatically spawns `ollama serve` in the background if installed and not already running.
+  - Compiles `@groundq/contracts` before starting `@groundq/api` and `@groundq/web` concurrently with prefixed `[API]` / `[WEB]` logs and clean `Ctrl+C` process-tree teardown.
+  - Waits for both `http://localhost:3001/api/v1/health` and `http://localhost:5173` to respond HTTP 200 before printing the ready banner (with optional `-- --open` flag to launch the browser).
+- Updated `README.md` with single-command startup instructions.
+
+### Verification
+- `corepack pnpm lint` — passed with 0 errors/warnings.
+- `npm start` — started Ollama (`nomic-embed-text:latest`, `phi3:latest`, `mistral:latest`), built `@groundq/contracts`, started Express API (`http://localhost:3001/api/v1/health` returned `200 OK` `{"status":"ok","service":"groundq-api"}`) and Vite Web (`http://localhost:5173` returned `200 OK`), and printed the ready banner.
+
+## [2026-12-03] — Validation Pipeline, Semantic Embedding Deduplication, pgvector HNSW RAG, Revalidation APIs & Export Polish
+
+### Type
+Feature / AI Validation / Database (pgvector) / API / UI / Testing / Architecture Decision
+
+### Status
+Implemented, migrated to Supabase, and verified across monorepo typecheck, ESLint, unit tests (151/151), production build, CLI ablation benchmark, and Playwright E2E suite (4/4).
+
+### Changes Implemented & Verified
+1. **Supabase Migration (`supabase/migrations/202612030001_pgvector_hnsw_and_duplicate_matches.sql`)**:
+   - Added partial HNSW cosine similarity index `resource_chunks_embedding_hnsw_idx` on `public.resource_chunks(embedding vector_cosine_ops)`.
+   - Created `public.match_resource_chunks(...)` (`SECURITY INVOKER`) RPC scoped to `project_id` with non-archived and `resource_kind <> 'PYQ'` filtering.
+   - Created `public.duplicate_matches` table with self-match check constraint, indexes, and project-scoped RLS policy (`duplicate_matches_manage`).
+   - Applied migration cleanly to hosted Supabase project `xxihfiycpalbldlymfsz`.
+2. **Multi-Gate Question Validator & Semantic Deduplication (`apps/api/src/services/question-validator.ts`)**:
+   - Implemented `evaluateGrounding` (citation anchor match + non-stopword token overlap + optional semantic vector similarity), `validateStructureAndMcq` (brand noise check, 4 distinct MCQ options, 1 correct key, giveaway phrase rejection), `evaluateBloomAndStyleAlignment` (flags L1 recall collapse on high-order Bloom requests and missing scenario framing), and `evaluateSemanticDuplicate` (combines normalized lexical Jaccard with `nomic-embed-text` 768-d cosine similarity and automatic lexical fallback when local Ollama embeddings are offline).
+   - Implemented `validateQuestionCandidate`, `persistValidationOutcome`, and `revalidateQuestionById` recording real `validation_runs`, `validation_checks`, `duplicate_matches`, and computed `question_source_refs.relevance_score`.
+3. **Generator & Route Integration (`apps/api/src/services/question-generator.ts`, `apps/api/src/routes/questions.ts`)**:
+   - Replaced static `0.994` / `1.0` validation records in `persistGeneratedQuestion` and `regenerateQuestionInPlace` with `validateQuestionCandidate` + `persistValidationOutcome`.
+   - Integrated `match_resource_chunks` vector ranking within proportional document strata in `executeGenerationRun`, with deterministic stride/keyword fallback.
+   - Added `GET .../questions/:questionId/versions`, `GET .../questions/:questionId/versions/:versionId`, `GET .../questions/:questionId/validation`, and `POST .../questions/:questionId/revalidate` (`202 Accepted`), and preserved `question_source_refs` provenance on manual instructor edits (`POST .../versions`).
+4. **Question Bank Revalidation & Export Studio Polish (`apps/web/src/app/pages/ProjectQuestionsPage.tsx`, `ProjectExportStudioPage.tsx`)**:
+   - Added a `Revalidate` action and live validation check pills (`GROUNDING`, `BLOOM_ALIGNMENT`, `STYLE_ALIGNMENT`, `STRUCTURAL`, `MCQ_VALIDITY`, `DUPLICATE`) inside the Grounding Evidence panel of `ProjectQuestionsPage`.
+   - Upgraded `ProjectExportStudioPage` to export formatted Word-compatible `.doc` (`application/msword`) documents and added standards-compliant IMS QTI 1.2 XML (`_QTI_1_2.xml`) export alongside the JSON Assessment Package.
+5. **CLI Ablation Benchmark & ADR (`apps/api/src/scripts/benchmark-ablation.ts`, `package.json`, `docs/decisions/ADR-002-validation-pipeline-and-pgvector-rag.md`)**:
+   - Added CLI-only offline evaluation script (`corepack pnpm benchmark:ablation`) kept strictly out of the web UI per PRD §28.
+   - Documented architectural decisions in `docs/decisions/ADR-002-validation-pipeline-and-pgvector-rag.md`.
+6. **Tests (`apps/api/test/question-validator.test.ts`, `tests/e2e/scaffold.spec.ts`)**:
+   - Added 8 unit/route tests in `apps/api/test/question-validator.test.ts`.
+   - Expanded `tests/e2e/scaffold.spec.ts` to verify unauthenticated redirects from `/app` and legacy `/projects/:id/*` URLs to `/sign-in`.
+
+### Verification
+- `corepack pnpm typecheck` — passed with 0 errors across `@groundq/contracts`, `@groundq/api`, and `@groundq/web`.
+- `corepack pnpm lint` — passed with 0 errors and 0 warnings across the workspace.
+- `corepack pnpm test` — 151/151 unit/component tests passed (`@groundq/contracts`: 5/5, `@groundq/api`: 91/91, `@groundq/web`: 55/55).
+- `corepack pnpm build` — succeeded cleanly (`contracts`, `api`, `web` Vite bundle).
+- `corepack pnpm benchmark:ablation` — executed cleanly (`A0 (Baseline Direct)` vs `A4 (GroundQ Validated)`).
+- `corepack pnpm test:e2e` — 4/4 Playwright tests passed.
+
 ## [2026-12-02] — Pre-Presentation End-to-End Audit, Bug Fixes, and Resilience Hardening
 
 ### Type

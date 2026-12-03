@@ -20,7 +20,8 @@ export function ProjectExportStudioPage({
   const cached = projectId ? getCachedProject(projectId) : null;
   const initialData: QuestionItem[] =
     initialQuestions ??
-    (Array.isArray(cached?.questions) && (cached.questions as QuestionItem[]).length > 0
+    (Array.isArray(cached?.questions) &&
+    (cached.questions as QuestionItem[]).length > 0
       ? (cached.questions as QuestionItem[])
       : demoQuestions);
 
@@ -102,7 +103,8 @@ export function ProjectExportStudioPage({
 
     async function loadData() {
       try {
-        const { data: sessionData } = await getSupabaseClient().auth.getSession();
+        const { data: sessionData } =
+          await getSupabaseClient().auth.getSession();
         const token = sessionData.session?.access_token;
         const authHeaders = {
           'Content-Type': 'application/json',
@@ -134,13 +136,10 @@ export function ProjectExportStudioPage({
               for (const q of validData) {
                 if (!updated[q.id]) {
                   const typeSlug =
-                    q.current_version?.question_types?.slug?.toUpperCase() || 'MCQ';
+                    q.current_version?.question_types?.slug?.toUpperCase() ||
+                    'MCQ';
                   updated[q.id] =
-                    typeSlug === 'MCQ'
-                      ? 4
-                      : typeSlug.includes('LONG')
-                        ? 8
-                        : 5;
+                    typeSlug === 'MCQ' ? 4 : typeSlug.includes('LONG') ? 8 : 5;
                 }
               }
               return updated;
@@ -151,9 +150,12 @@ export function ProjectExportStudioPage({
         // Hydrate project metadata if not in session cache
         if (token) {
           try {
-            const pRes = await fetch(`${apiBaseUrl}/api/v1/projects/${projectId}`, {
-              headers: authHeaders,
-            });
+            const pRes = await fetch(
+              `${apiBaseUrl}/api/v1/projects/${projectId}`,
+              {
+                headers: authHeaders,
+              },
+            );
             if (pRes.ok) {
               const pJson = await pRes.json();
               if (pJson.data?.name) {
@@ -174,7 +176,9 @@ export function ProjectExportStudioPage({
 
   // Included questions ordered
   const includedQuestions = useMemo(() => {
-    let list = questions.filter((q) => selectedIds.has(q.id) && q.current_version != null);
+    let list = questions.filter(
+      (q) => selectedIds.has(q.id) && q.current_version != null,
+    );
     if (shuffleVariantB) {
       // Deterministic reverse/interleave shuffle for Variant B
       list = [...list].reverse();
@@ -228,7 +232,11 @@ export function ProjectExportStudioPage({
     const acceptedIds = questions
       .filter((q) => q.status === 'ACCEPTED')
       .map((q) => q.id);
-    setSelectedIds(new Set(acceptedIds.length > 0 ? acceptedIds : questions.map((q) => q.id)));
+    setSelectedIds(
+      new Set(
+        acceptedIds.length > 0 ? acceptedIds : questions.map((q) => q.id),
+      ),
+    );
   };
 
   // Direct print action
@@ -236,51 +244,143 @@ export function ProjectExportStudioPage({
     window.print();
   };
 
-  // Export as structured text / Word document
+  // Export as formatted Word-compatible document (.doc)
   const handleExportWord = () => {
-    let content = `${department}\n${courseCode}\n${assessmentTitle}\nDate: ${examDate} | Duration: ${durationMins} Mins | Total Marks: ${totalCalculatedMarks}\n\n`;
-    content += `INSTRUCTIONS:\n${proctorGuidelines}\n\n`;
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>');
+
+    const bodyParts: string[] = [
+      `<h2 style="margin-bottom:4px;">${esc(department)}</h2>`,
+      `<h1 style="margin-top:0;">${esc(assessmentTitle)}</h1>`,
+      `<p><strong>Course:</strong> ${esc(courseCode)} &nbsp;|&nbsp; <strong>Date:</strong> ${esc(examDate)} &nbsp;|&nbsp; <strong>Duration:</strong> ${durationMins} Mins &nbsp;|&nbsp; <strong>Total Marks:</strong> ${totalCalculatedMarks}</p>`,
+      `<p><strong>Instructions:</strong> ${esc(proctorGuidelines)}</p><hr/>`,
+    ];
 
     if (viewMode === 'paper') {
-      content += `=== SECTION A: MULTIPLE CHOICE QUESTIONS ===\n\n`;
-      sections.sectionA.forEach((q, idx) => {
-        content += `Q${idx + 1}. [${questionMarks[q.id] ?? 4} Marks]\n${q.current_version?.question_text || ''}\n`;
-        const options = q.current_version?.question_options ?? [];
-        options.forEach((opt, oIdx) => {
-          content += `  (${String.fromCharCode(65 + oIdx)}) ${opt.option_text}\n`;
+      if (sections.sectionA.length > 0) {
+        bodyParts.push(`<h3>Section A: Multiple Choice Questions</h3>`);
+        sections.sectionA.forEach((q, idx) => {
+          const opts = (q.current_version?.question_options ?? [])
+            .map(
+              (opt, oIdx) =>
+                `<li style="list-style:none;">(${String.fromCharCode(65 + oIdx)}) ${esc(opt.option_text)}</li>`,
+            )
+            .join('');
+          bodyParts.push(
+            `<p><strong>Q${idx + 1}. [${questionMarks[q.id] ?? 4} Marks]</strong> ${esc(q.current_version?.question_text || '')}</p><ul>${opts}</ul>`,
+          );
         });
-        content += `\n`;
-      });
+      }
 
       if (sections.sectionB.length > 0) {
-        content += `=== SECTION B: SHORT & LONG ANSWER QUESTIONS ===\n\n`;
+        bodyParts.push(`<h3>Section B: Short &amp; Long Answer Questions</h3>`);
         sections.sectionB.forEach((q, idx) => {
-          content += `Q${sections.sectionA.length + idx + 1}. [${questionMarks[q.id] ?? 5} Marks]\n${q.current_version?.question_text || ''}\n\n`;
+          bodyParts.push(
+            `<p><strong>Q${sections.sectionA.length + idx + 1}. [${questionMarks[q.id] ?? 5} Marks]</strong> ${esc(q.current_version?.question_text || '')}</p><br/><br/>`,
+          );
         });
       }
     } else {
-      content += `=== CONFIDENTIAL INSTRUCTOR ANSWER KEY & RUBRIC ===\n\n`;
+      bodyParts.push(
+        `<h3>Confidential Instructor Answer Key &amp; Rubric</h3>`,
+      );
       includedQuestions.forEach((q, idx) => {
-        content += `Q${idx + 1}. [${questionMarks[q.id] ?? 4} Marks]\nStem: ${q.current_version?.question_text || ''}\n`;
-        if (q.current_version?.model_answer) {
-          content += `Model Answer / Solution: ${q.current_version?.model_answer}\n`;
-        }
-        if (q.current_version?.explanation) {
-          content += `Rationale: ${q.current_version?.explanation}\n`;
-        }
         const sRef = q.current_version?.question_source_refs?.[0];
-        if (sRef) {
-          content += `Source Citation: ${sRef.resource_chunks?.resources?.original_filename || 'Curriculum PDF'}, Page ${sRef.resource_chunks?.page_number || 1}, Chunk #${sRef.chunk_id}\n`;
-        }
-        content += `\n----------------------------------------\n\n`;
+        const correctOpt = q.current_version?.question_options?.find(
+          (o) => o.is_correct,
+        );
+        bodyParts.push(
+          `<div style="margin-bottom:16px;">` +
+            `<p><strong>Q${idx + 1}. [${questionMarks[q.id] ?? 4} Marks]</strong> ${esc(q.current_version?.question_text || '')}</p>` +
+            (correctOpt
+              ? `<p><strong>Answer Key:</strong> ${esc(correctOpt.option_text)}</p>`
+              : '') +
+            (q.current_version?.model_answer
+              ? `<p><strong>Model Answer:</strong> ${esc(q.current_version.model_answer)}</p>`
+              : '') +
+            (q.current_version?.explanation
+              ? `<p><strong>Rationale:</strong> ${esc(q.current_version.explanation)}</p>`
+              : '') +
+            (sRef
+              ? `<p style="color:#475569;font-size:11px;"><em>Source: ${esc(sRef.resource_chunks?.resources?.original_filename || 'Curriculum PDF')}, Page ${sRef.resource_chunks?.page_number || 1}, Chunk #${esc(sRef.chunk_id)}</em></p>`
+              : '') +
+            `</div><hr/>`,
+        );
       });
     }
 
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const htmlDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(assessmentTitle)}</title></head><body style="font-family:Georgia,serif;line-height:1.5;">${bodyParts.join('\n')}</body></html>`;
+    const blob = new Blob([htmlDoc], {
+      type: 'application/msword;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${assessmentTitle.replace(/[^a-zA-Z0-9]/g, '_')}_${viewMode === 'paper' ? 'StudentPaper' : 'AnswerKey'}.txt`;
+    a.download = `${assessmentTitle.replace(/[^a-zA-Z0-9]/g, '_')}_${viewMode === 'paper' ? 'StudentPaper' : 'AnswerKey'}.doc`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Export IMS QTI 1.2 XML for Canvas / Moodle import
+  const handleExportQTI = () => {
+    const escXml = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+    const itemsXml = includedQuestions
+      .map((q, idx) => {
+        const qType = q.current_version?.question_types?.slug || 'MCQ';
+        const stem = escXml(q.current_version?.question_text || '');
+        const opts = q.current_version?.question_options ?? [];
+        const marks = questionMarks[q.id] ?? 4;
+
+        if (qType === 'MCQ' && opts.length > 0) {
+          const correctIdx = Math.max(
+            0,
+            opts.findIndex((o) => o.is_correct),
+          );
+          const labels = opts
+            .map(
+              (o, oIdx) =>
+                `<response_label ident="opt_${idx}_${oIdx}"><material><mattext texttype="text/plain">${escXml(o.option_text)}</mattext></material></response_label>`,
+            )
+            .join('');
+          return `<item ident="q_${escXml(q.id)}" title="Question ${idx + 1}">
+  <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>${marks}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>
+  <presentation><material><mattext texttype="text/plain">${stem}</mattext></material><response_lid ident="resp_${idx}" rcardinality="Single"><render_choice>${labels}</render_choice></response_lid></presentation>
+  <resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes><respcondition continue="No"><conditionvar><varequal respident="resp_${idx}">opt_${idx}_${correctIdx}</varequal></conditionvar><setvar action="Set" varname="SCORE">100</setvar></respcondition></resprocessing>
+</item>`;
+        }
+
+        return `<item ident="q_${escXml(q.id)}" title="Question ${idx + 1}">
+  <itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>${marks}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>
+  <presentation><material><mattext texttype="text/plain">${stem}</mattext></material><response_str ident="resp_${idx}" rcardinality="Single"><render_fib><response_label ident="fib_${idx}"/></render_fib></response_str></presentation>
+</item>`;
+      })
+      .join('\n');
+
+    const qtiXml = `<?xml version="1.0" encoding="UTF-8"?>
+<questestinterop xmlns="http://www.imsglobal.org/xsd/ims_qtiasiv1p2">
+  <assessment ident="groundq_${escXml(projectId || 'exam')}" title="${escXml(assessmentTitle)}">
+    <section ident="root_section">
+${itemsXml}
+    </section>
+  </assessment>
+</questestinterop>`;
+
+    const blob = new Blob([qtiXml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${assessmentTitle.replace(/[^a-zA-Z0-9]/g, '_')}_QTI_1_2.xml`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -349,10 +449,7 @@ export function ProjectExportStudioPage({
             aria-label="Breadcrumb"
             className="flex items-center space-x-2 text-xs font-mono text-[#64748b] truncate"
           >
-            <Link
-              className="hover:text-[#0f172a] transition-colors"
-              to="/app"
-            >
+            <Link className="hover:text-[#0f172a] transition-colors" to="/app">
               Workspaces
             </Link>
             <span className="text-[#cbd5e1]">/</span>
@@ -418,15 +515,23 @@ export function ProjectExportStudioPage({
             <button
               className="px-2.5 py-1.5 rounded-lg border border-[#e2e8f0] hover:bg-[#f8fafc] text-[#334155] text-xs font-mono font-medium transition-colors"
               onClick={handleExportWord}
-              title="Download as text/document"
+              title="Download Word document (.doc)"
               type="button"
             >
               <Icon name="download" size={14} />
             </button>
             <button
               className="px-2.5 py-1.5 rounded-lg border border-[#e2e8f0] hover:bg-[#f8fafc] text-[#334155] text-xs font-mono font-medium transition-colors"
+              onClick={handleExportQTI}
+              title="Export LMS QTI 1.2 XML"
+              type="button"
+            >
+              <span>QTI</span>
+            </button>
+            <button
+              className="px-2.5 py-1.5 rounded-lg border border-[#e2e8f0] hover:bg-[#f8fafc] text-[#334155] text-xs font-mono font-medium transition-colors"
               onClick={handleExportJSON}
-              title="Export Canvas / QTI / JSON package"
+              title="Export Assessment JSON package"
               type="button"
             >
               <Icon name="layers" size={14} />
@@ -703,8 +808,8 @@ export function ProjectExportStudioPage({
                 <button
                   className={`py-1 rounded text-center transition-all ${
                     gridFormat === 'ruled'
-                  ? 'bg-white shadow-xs font-semibold text-[#3157d5] border border-[#cbd5e1]'
-                  : 'text-[#64748b] hover:text-[#0f172a]'
+                      ? 'bg-white shadow-xs font-semibold text-[#3157d5] border border-[#cbd5e1]'
+                      : 'text-[#64748b] hover:text-[#0f172a]'
                   }`}
                   onClick={() => setGridFormat('ruled')}
                   type="button"
@@ -836,7 +941,8 @@ export function ProjectExportStudioPage({
             </div>
 
             <p className="text-[11px] text-[#64748b] leading-tight">
-              Customize marks per question. Total exam marks calculate automatically.
+              Customize marks per question. Total exam marks calculate
+              automatically.
             </p>
 
             {/* List of included questions */}
@@ -866,7 +972,8 @@ export function ProjectExportStudioPage({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 font-mono text-[10px] mb-0.5">
                             <span className="font-bold text-[#0f172a]">
-                              #{String(q.sort_order || idx + 1).padStart(2, '0')}
+                              #
+                              {String(q.sort_order || idx + 1).padStart(2, '0')}
                             </span>
                             {isAccepted && (
                               <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-0.2 rounded font-semibold">
@@ -925,7 +1032,9 @@ export function ProjectExportStudioPage({
               >
                 -
               </button>
-              <span className="w-10 text-center font-semibold">{zoomLevel}%</span>
+              <span className="w-10 text-center font-semibold">
+                {zoomLevel}%
+              </span>
               <button
                 className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-slate-100 transition-colors"
                 onClick={() => setZoomLevel((z) => Math.min(130, z + 10))}
@@ -1092,7 +1201,10 @@ export function ProjectExportStudioPage({
                           q.current_version?.bloom_levels?.name || 'Analyze';
 
                         return (
-                          <div className="space-y-2.5 break-inside-avoid" key={q.id}>
+                          <div
+                            className="space-y-2.5 break-inside-avoid"
+                            key={q.id}
+                          >
                             <div className="flex items-baseline justify-between font-sans">
                               <span className="font-bold text-sm text-[#0f172a]">
                                 Q{qIndex + 1}.{' '}
@@ -1160,7 +1272,10 @@ export function ProjectExportStudioPage({
                           q.current_version?.bloom_levels?.name || 'Evaluate';
 
                         return (
-                          <div className="space-y-3 break-inside-avoid" key={q.id}>
+                          <div
+                            className="space-y-3 break-inside-avoid"
+                            key={q.id}
+                          >
                             <div className="flex items-baseline justify-between font-sans">
                               <span className="font-bold text-sm text-[#0f172a]">
                                 Q{sections.sectionA.length + qIndex + 1}.{' '}
@@ -1195,12 +1310,15 @@ export function ProjectExportStudioPage({
                 {/* Academic Footer */}
                 <div className="mt-12 pt-4 border-t border-[#0f172a]/20 flex items-center justify-between font-mono text-[11px] text-[#64748b]">
                   <span>
-                    SHA-256: {projectId ? projectId.substring(0, 12) : 'gq-exam-v1'}
+                    SHA-256:{' '}
+                    {projectId ? projectId.substring(0, 12) : 'gq-exam-v1'}
                   </span>
                   <span className="font-serif italic text-center">
                     {courseCode} — {assessmentTitle} • Page 1 of 1
                   </span>
-                  <span className="font-semibold">[End of Examination Paper]</span>
+                  <span className="font-semibold">
+                    [End of Examination Paper]
+                  </span>
                 </div>
               </article>
             ) : (
@@ -1221,7 +1339,8 @@ export function ProjectExportStudioPage({
                   <div className="flex items-center gap-2 font-bold uppercase tracking-wider">
                     <Icon name="lock" size={14} />
                     <span>
-                      Confidential — Instructor Answer Key &amp; Provenance Ledger
+                      Confidential — Instructor Answer Key &amp; Provenance
+                      Ledger
                     </span>
                   </div>
                   <span className="px-2 py-0.5 bg-rose-700 text-white rounded font-bold uppercase text-[10px]">
@@ -1235,7 +1354,9 @@ export function ProjectExportStudioPage({
                       GroundQ Syllabus Anchors &amp; Grading Solutions
                     </h2>
                     <p className="font-mono text-xs text-[#64748b] mt-0.5">
-                      Course: {courseCode} • Total Items: {includedQuestions.length} • Total Marks: {totalCalculatedMarks}
+                      Course: {courseCode} • Total Items:{' '}
+                      {includedQuestions.length} • Total Marks:{' '}
+                      {totalCalculatedMarks}
                     </p>
                   </div>
                   <span className="font-mono text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2 py-1 rounded">
@@ -1247,9 +1368,10 @@ export function ProjectExportStudioPage({
                 <div className="space-y-6">
                   {includedQuestions.map((q, idx) => {
                     const marks = questionMarks[q.id] ?? 4;
-                    const correctOpt = q.current_version?.question_options?.find(
-                      (o) => o.is_correct,
-                    );
+                    const correctOpt =
+                      q.current_version?.question_options?.find(
+                        (o) => o.is_correct,
+                      );
                     const sourceRef =
                       q.current_version?.question_source_refs?.[0];
 
@@ -1267,12 +1389,14 @@ export function ProjectExportStudioPage({
                               [{marks} Marks]
                             </span>
                             <span className="text-[#64748b]">
-                              Bloom: {q.current_version?.bloom_levels?.name || 'Apply'}
+                              Bloom:{' '}
+                              {q.current_version?.bloom_levels?.name || 'Apply'}
                             </span>
                             <span className="text-[#cbd5e1]">•</span>
                             <span className="text-[#64748b]">
                               Difficulty:{' '}
-                              {q.current_version?.difficulty_levels?.name || 'Medium'}
+                              {q.current_version?.difficulty_levels?.name ||
+                                'Medium'}
                             </span>
                           </div>
 
@@ -1328,16 +1452,17 @@ export function ProjectExportStudioPage({
                         )}
 
                         {/* Pedagogical Explanation */}
-                        {q.current_version?.explanation && !correctOpt?.explanation && (
-                          <div className="p-2.5 bg-white border border-[#e2e8f0] rounded text-xs space-y-1">
-                            <span className="font-mono font-semibold text-[#0f172a] block">
-                              Pedagogical Explanation:
-                            </span>
-                            <p className="text-[#334155] leading-relaxed">
-                              {q.current_version?.explanation}
-                            </p>
-                          </div>
-                        )}
+                        {q.current_version?.explanation &&
+                          !correctOpt?.explanation && (
+                            <div className="p-2.5 bg-white border border-[#e2e8f0] rounded text-xs space-y-1">
+                              <span className="font-mono font-semibold text-[#0f172a] block">
+                                Pedagogical Explanation:
+                              </span>
+                              <p className="text-[#334155] leading-relaxed">
+                                {q.current_version?.explanation}
+                              </p>
+                            </div>
+                          )}
 
                         {/* Verbatim Grounding Citation */}
                         {includeGrounding && sourceRef && (

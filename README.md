@@ -25,17 +25,23 @@ Fill in local configuration as needed. Never expose `SUPABASE_SERVICE_ROLE_KEY` 
 
 The Stitch MCP integration reads `STITCH_API_KEY` from the local `.env` file through `.vscode/mcp.json`. Keep the real value only in `.env`; commit only `.env.example` and the key-free MCP configuration.
 
-## Run locally
+## Run locally (Single Command)
+
+From the root directory (`QuestionGeneration`):
 
 ```bash
-pnpm dev
+npm start
 ```
 
-The dev command builds shared contracts and checks that ports are available before starting both processes. It does not terminate existing processes. Stop anything already using the ports and run the command again if the check reports a conflict.
+This single command checks ports `3001` and `5173`, verifies/starts local Ollama on `11434`, compiles `@groundq/contracts`, and starts both the Express API (`http://localhost:3001`) and Vite frontend (`http://localhost:5173`) together with clean `Ctrl+C` shutdown. Pass `-- --open` (`npm start -- --open`) to also launch your default browser automatically.
 
-The web application runs on `http://localhost:5173`; the API runs on `http://localhost:3001`. The health endpoint is `GET /api/v1/health`.
+You can also run:
 
-If Corepack is unavailable in the current shell, use the pinned package manager through npm:
+```bash
+corepack pnpm dev
+```
+
+If Corepack is unavailable in your shell, use the pinned package manager through npm:
 
 ```bash
 npx --yes pnpm@9.15.5 dev

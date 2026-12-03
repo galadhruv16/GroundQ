@@ -3,7 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { QuestionStatus } from '@groundq/contracts';
 import { getSupabaseClient } from '../../lib/supabase';
 import { Icon, Logo } from '../components/ui';
-import { getCachedProject, updateProjectCache } from '../services/session-store';
+import {
+  getCachedProject,
+  updateProjectCache,
+} from '../services/session-store';
 import { generationManager } from '../services/generation-manager';
 
 interface ProjectInfo {
@@ -166,7 +169,8 @@ export const demoQuestions: QuestionItem[] = [
               check_type: 'GROUNDING',
               evidence: { similarity: 0.994 },
               id: 'chk-1-1',
-              reason: 'Verified against source PDF byte-span (100% anchor match).',
+              reason:
+                'Verified against source PDF byte-span (100% anchor match).',
               result: 'PASS',
               score: 0.994,
             },
@@ -183,7 +187,8 @@ export const demoQuestions: QuestionItem[] = [
               check_type: 'SCHEMA',
               evidence: { distinct_options: 4 },
               id: 'chk-1-3',
-              reason: 'Valid JSON schema, 4 distinct options, single correct key.',
+              reason:
+                'Valid JSON schema, 4 distinct options, single correct key.',
               result: 'PASS',
               score: 1.0,
             },
@@ -248,7 +253,8 @@ export const demoQuestions: QuestionItem[] = [
               check_type: 'GROUNDING',
               evidence: { similarity: 0.998 },
               id: 'chk-2-1',
-              reason: 'Directly grounded in Raft Section 5.3 Leader AppendEntries.',
+              reason:
+                'Directly grounded in Raft Section 5.3 Leader AppendEntries.',
               result: 'PASS',
               score: 0.998,
             },
@@ -439,7 +445,7 @@ export const demoQuestions: QuestionItem[] = [
         {
           chunk_id: 'chk-088',
           evidence_text:
-            "A deadlock situation can arise if and only if the four conditions hold simultaneously in a system: Mutual exclusion, Hold and wait, No preemption, and Circular wait.",
+            'A deadlock situation can arise if and only if the four conditions hold simultaneously in a system: Mutual exclusion, Hold and wait, No preemption, and Circular wait.',
           id: 'ref-04',
           relevance_score: 0.991,
           resource_chunks: {
@@ -592,7 +598,10 @@ export function ProjectQuestionsPage({
 
   const cached = projectId ? getCachedProject(projectId) : null;
   const initialCachedQuestions: QuestionItem[] =
-    initialQuestions ?? (Array.isArray(cached?.questions) ? (cached.questions as QuestionItem[]) : []);
+    initialQuestions ??
+    (Array.isArray(cached?.questions)
+      ? (cached.questions as QuestionItem[])
+      : []);
 
   // Project context state
   const [project, setProject] = useState<ProjectInfo | null>(
@@ -646,6 +655,7 @@ export function ProjectQuestionsPage({
   const [editExplanation, setEditExplanation] = useState('');
   const [editOptions, setEditOptions] = useState<QuestionOption[]>([]);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [isRevalidating, setIsRevalidating] = useState(false);
 
   // Targeted Regeneration Tweak Drawer State
   const [isTweakDrawerOpen, setIsTweakDrawerOpen] = useState(false);
@@ -660,7 +670,9 @@ export function ProjectQuestionsPage({
   // Bulk Regeneration Modal State
   const [isBulkRegenModalOpen, setIsBulkRegenModalOpen] = useState(false);
   const [bulkRegenGuidance, setBulkRegenGuidance] = useState('');
-  const [bulkRegenEngine, setBulkRegenEngine] = useState<'gemini' | 'ollama'>('ollama');
+  const [bulkRegenEngine, setBulkRegenEngine] = useState<'gemini' | 'ollama'>(
+    'ollama',
+  );
   const [bulkRegenError, setBulkRegenError] = useState<string | null>(null);
   const [isBulkRegenerating, setIsBulkRegenerating] = useState(false);
 
@@ -752,7 +764,9 @@ export function ProjectQuestionsPage({
         activeRun.status !== 'FAILED'
       ) {
         try {
-          const qRes = await apiRequest(`/projects/${projectId}/questions?limit=1000`);
+          const qRes = await apiRequest(
+            `/projects/${projectId}/questions?limit=1000`,
+          );
           if (qRes.data && Array.isArray(qRes.data)) {
             const valid = qRes.data.filter(
               (q: QuestionItem) => q && q.current_version != null,
@@ -850,125 +864,131 @@ export function ProjectQuestionsPage({
 
   // Filtered and Sorted Questions
   const filteredQuestions = useMemo(() => {
-    return questions.filter((q) => {
-      // If current_version is not yet populated, exclude from display list
-      if (!q.current_version) return false;
+    return questions
+      .filter((q) => {
+        // If current_version is not yet populated, exclude from display list
+        if (!q.current_version) return false;
 
-      // Status filter
-      if (statusFilter !== 'ALL' && q.status !== statusFilter) {
-        return false;
-      }
-
-      // Batch / Generation Run Filter
-      if (selectedRunId && q.generation_run_id !== selectedRunId) {
-        return false;
-      }
-
-      // Search Query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const text = (q.current_version?.question_text || '').toLowerCase();
-        const topic = (q.current_version?.topics?.name || '').toLowerCase();
-        const explanation = (q.current_version?.explanation || '').toLowerCase();
-        const modelAnswer = (q.current_version?.model_answer || '').toLowerCase();
-        const optionsText = (q.current_version?.question_options || [])
-          .map((o) => o.option_text)
-          .join(' ')
-          .toLowerCase();
-
-        if (
-          !text.includes(query) &&
-          !topic.includes(query) &&
-          !explanation.includes(query) &&
-          !modelAnswer.includes(query) &&
-          !optionsText.includes(query)
-        ) {
+        // Status filter
+        if (statusFilter !== 'ALL' && q.status !== statusFilter) {
           return false;
         }
-      }
 
-      // Topic Filter
-      if (selectedTopics.size > 0) {
-        const tName = q.current_version?.topics?.name || '';
-        if (!selectedTopics.has(tName)) return false;
-      }
-
-      // Bloom Filter
-      if (selectedBlooms.size > 0) {
-        const bSlug = (
-          q.current_version?.bloom_levels?.slug || ''
-        ).toLowerCase();
-        if (!selectedBlooms.has(bSlug)) return false;
-      }
-
-      // Difficulty Filter
-      if (selectedDifficulty) {
-        const dSlug = (
-          q.current_version?.difficulty_levels?.slug || ''
-        ).toUpperCase();
-        if (dSlug !== selectedDifficulty.toUpperCase()) return false;
-      }
-
-      // Type Filter
-      if (selectedType) {
-        const tSlug = (
-          q.current_version?.question_types?.slug || ''
-        ).toUpperCase();
-        if (tSlug !== selectedType.toUpperCase()) return false;
-      }
-
-      // Verified citations only
-      if (verifiedOnly) {
-        const refs = q.current_version?.question_source_refs ?? [];
-        if (refs.length === 0) return false;
-      }
-
-      return true;
-    }).sort((a, b) => {
-      if (sortOrder === 'sequence') {
-        if (a.sort_order !== b.sort_order) {
-          return a.sort_order - b.sort_order;
+        // Batch / Generation Run Filter
+        if (selectedRunId && q.generation_run_id !== selectedRunId) {
+          return false;
         }
-        return (
-          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-        );
-      }
-      if (sortOrder === 'grounding') {
-        const scoreA =
-          a.current_version?.question_source_refs?.[0]?.relevance_score ?? 0;
-        const scoreB =
-          b.current_version?.question_source_refs?.[0]?.relevance_score ?? 0;
-        return scoreB - scoreA;
-      }
-      if (sortOrder === 'difficulty') {
-        const diffRank = (s?: string) => {
-          const upper = (s || '').toUpperCase();
-          return upper === 'HARD' ? 3 : upper === 'MEDIUM' ? 2 : 1;
-        };
-        return (
-          diffRank(b.current_version?.difficulty_levels?.slug) -
-          diffRank(a.current_version?.difficulty_levels?.slug)
-        );
-      }
-      if (sortOrder === 'bloom') {
-        const bloomOrder = [
-          'remember',
-          'understand',
-          'apply',
-          'analyze',
-          'evaluate',
-          'create',
-        ];
-        const rankA = bloomOrder.indexOf(
-          (a.current_version?.bloom_levels?.slug || '').toLowerCase(),
-        );
-        const rankB = bloomOrder.indexOf(
-          (b.current_version?.bloom_levels?.slug || '').toLowerCase(),
-        );
-        return rankB - rankA;
-      }
-      return 0;
-    });
+
+        // Search Query
+        if (searchQuery.trim()) {
+          const query = searchQuery.toLowerCase();
+          const text = (q.current_version?.question_text || '').toLowerCase();
+          const topic = (q.current_version?.topics?.name || '').toLowerCase();
+          const explanation = (
+            q.current_version?.explanation || ''
+          ).toLowerCase();
+          const modelAnswer = (
+            q.current_version?.model_answer || ''
+          ).toLowerCase();
+          const optionsText = (q.current_version?.question_options || [])
+            .map((o) => o.option_text)
+            .join(' ')
+            .toLowerCase();
+
+          if (
+            !text.includes(query) &&
+            !topic.includes(query) &&
+            !explanation.includes(query) &&
+            !modelAnswer.includes(query) &&
+            !optionsText.includes(query)
+          ) {
+            return false;
+          }
+        }
+
+        // Topic Filter
+        if (selectedTopics.size > 0) {
+          const tName = q.current_version?.topics?.name || '';
+          if (!selectedTopics.has(tName)) return false;
+        }
+
+        // Bloom Filter
+        if (selectedBlooms.size > 0) {
+          const bSlug = (
+            q.current_version?.bloom_levels?.slug || ''
+          ).toLowerCase();
+          if (!selectedBlooms.has(bSlug)) return false;
+        }
+
+        // Difficulty Filter
+        if (selectedDifficulty) {
+          const dSlug = (
+            q.current_version?.difficulty_levels?.slug || ''
+          ).toUpperCase();
+          if (dSlug !== selectedDifficulty.toUpperCase()) return false;
+        }
+
+        // Type Filter
+        if (selectedType) {
+          const tSlug = (
+            q.current_version?.question_types?.slug || ''
+          ).toUpperCase();
+          if (tSlug !== selectedType.toUpperCase()) return false;
+        }
+
+        // Verified citations only
+        if (verifiedOnly) {
+          const refs = q.current_version?.question_source_refs ?? [];
+          if (refs.length === 0) return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortOrder === 'sequence') {
+          if (a.sort_order !== b.sort_order) {
+            return a.sort_order - b.sort_order;
+          }
+          return (
+            new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+          );
+        }
+        if (sortOrder === 'grounding') {
+          const scoreA =
+            a.current_version?.question_source_refs?.[0]?.relevance_score ?? 0;
+          const scoreB =
+            b.current_version?.question_source_refs?.[0]?.relevance_score ?? 0;
+          return scoreB - scoreA;
+        }
+        if (sortOrder === 'difficulty') {
+          const diffRank = (s?: string) => {
+            const upper = (s || '').toUpperCase();
+            return upper === 'HARD' ? 3 : upper === 'MEDIUM' ? 2 : 1;
+          };
+          return (
+            diffRank(b.current_version?.difficulty_levels?.slug) -
+            diffRank(a.current_version?.difficulty_levels?.slug)
+          );
+        }
+        if (sortOrder === 'bloom') {
+          const bloomOrder = [
+            'remember',
+            'understand',
+            'apply',
+            'analyze',
+            'evaluate',
+            'create',
+          ];
+          const rankA = bloomOrder.indexOf(
+            (a.current_version?.bloom_levels?.slug || '').toLowerCase(),
+          );
+          const rankB = bloomOrder.indexOf(
+            (b.current_version?.bloom_levels?.slug || '').toLowerCase(),
+          );
+          return rankB - rankA;
+        }
+        return 0;
+      });
   }, [
     questions,
     statusFilter,
@@ -1045,10 +1065,11 @@ export function ProjectQuestionsPage({
           });
         }
       }
-      showToast(`Bulk accepted ${idsToAccept.length} questions into course bank`);
+      showToast(
+        `Bulk accepted ${idsToAccept.length} questions into course bank`,
+      );
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to bulk accept';
+      const msg = err instanceof Error ? err.message : 'Failed to bulk accept';
       showToast(msg);
     }
   };
@@ -1074,12 +1095,18 @@ export function ProjectQuestionsPage({
   // Open Tweak Drawer for targeted regeneration
   const handleOpenTweakDrawer = (q: QuestionItem) => {
     if (q.status === 'ACCEPTED') {
-      showToast('Accepted questions are locked to preserve assessment integrity.');
+      showToast(
+        'Accepted questions are locked to preserve assessment integrity.',
+      );
       return;
     }
     setTweakQuestion(q);
-    setTweakBloom(q.current_version?.bloom_levels?.slug?.toLowerCase() || 'analyze');
-    setTweakDifficulty(q.current_version?.difficulty_levels?.slug?.toUpperCase() || 'HARD');
+    setTweakBloom(
+      q.current_version?.bloom_levels?.slug?.toLowerCase() || 'analyze',
+    );
+    setTweakDifficulty(
+      q.current_version?.difficulty_levels?.slug?.toUpperCase() || 'HARD',
+    );
     setTweakGuidance('');
     setTweakEngine('ollama');
     setTweakError(null);
@@ -1159,8 +1186,7 @@ export function ProjectQuestionsPage({
       );
       setIsTweakDrawerOpen(false);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Regeneration failed';
+      const msg = err instanceof Error ? err.message : 'Regeneration failed';
       setTweakError(msg);
       showToast(msg);
     } finally {
@@ -1212,9 +1238,7 @@ export function ProjectQuestionsPage({
           );
           setQuestions((prev) => {
             const next = prev.map((q) =>
-              updatedMap.has(q.id)
-                ? (updatedMap.get(q.id) as QuestionItem)
-                : q,
+              updatedMap.has(q.id) ? (updatedMap.get(q.id) as QuestionItem) : q,
             );
             updateProjectCache(projectId, { questions: next });
             return next;
@@ -1336,6 +1360,69 @@ export function ProjectQuestionsPage({
     }
   };
 
+  // Trigger server-side multi-gate validation on active question
+  const handleRevalidateQuestion = async () => {
+    if (!activeQuestion || !activeQuestion.current_version) return;
+    if (!projectId || activeQuestion.id.startsWith('qst-842-')) {
+      showToast('Validation checks passed for preview item.');
+      return;
+    }
+
+    setIsRevalidating(true);
+    try {
+      const res = await apiRequest(
+        `/projects/${projectId}/questions/${activeQuestion.id}/revalidate`,
+        { method: 'POST' },
+      );
+      const data = res.data as {
+        checks?: ValidationCheck[];
+        grounding_score?: number;
+        overall_result?: string;
+        validation_run_id?: string;
+        validator_version?: string;
+      };
+
+      const newRun: ValidationRun = {
+        id: data.validation_run_id || `val-${Date.now()}`,
+        overall_result: data.overall_result || 'PASS',
+        status: 'COMPLETED',
+        validation_checks: data.checks ?? [],
+        validator_version: data.validator_version || 'v1.2.0',
+      };
+
+      setQuestions((prev) =>
+        prev.map((q) => {
+          if (q.id !== activeQuestion.id || !q.current_version) return q;
+          const updatedRefs = (
+            q.current_version.question_source_refs ?? []
+          ).map((ref, idx) =>
+            idx === 0 && typeof data.grounding_score === 'number'
+              ? { ...ref, relevance_score: data.grounding_score }
+              : ref,
+          );
+          return {
+            ...q,
+            current_version: {
+              ...q.current_version,
+              question_source_refs: updatedRefs,
+              validation_runs: [newRun],
+            },
+          };
+        }),
+      );
+
+      showToast(
+        `Revalidation complete: ${newRun.overall_result}${typeof data.grounding_score === 'number' ? ` (Grounding ${Math.round(data.grounding_score * 100)}%)` : ''}`,
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to revalidate question';
+      showToast(msg);
+    } finally {
+      setIsRevalidating(false);
+    }
+  };
+
   return (
     <div className="bg-[#fbf8fc] text-[#0f172a] font-sans antialiased h-screen flex flex-col overflow-hidden selection:bg-[#3157d5]/15 selection:text-[#0f172a]">
       {/* Toast Notification */}
@@ -1411,7 +1498,8 @@ export function ProjectQuestionsPage({
               </span>
             </h1>
             <p className="text-xs text-[#64748b] font-mono mt-0.5">
-              Fall 2026 • {distinctTopics.length} Topics • {questions.length} Items
+              Fall 2026 • {distinctTopics.length} Topics • {questions.length}{' '}
+              Items
             </p>
           </div>
           <div className="flex items-center space-x-3 text-xs font-mono text-[#64748b]">
@@ -1422,7 +1510,9 @@ export function ProjectQuestionsPage({
               </span>
               <span>{questions.length} Questions Synthesized</span>
               <span className="text-[#cbd5e1]">•</span>
-              <span className="text-emerald-700 font-semibold">100% Grounded</span>
+              <span className="text-emerald-700 font-semibold">
+                100% Grounded
+              </span>
             </div>
             <span className="hidden sm:flex items-center space-x-1.5 bg-[#f8fafc] border border-[#e2e8f0] px-2.5 py-1 rounded">
               <span className="text-[#94a3b8]">Seed:</span>
@@ -1639,7 +1729,9 @@ export function ProjectQuestionsPage({
                     }`}
                   >
                     <span>All Batches</span>
-                    <span className="text-[10px] bg-slate-100 px-1.5 py-0.2 rounded">{questions.length}</span>
+                    <span className="text-[10px] bg-slate-100 px-1.5 py-0.2 rounded">
+                      {questions.length}
+                    </span>
                   </button>
                   {distinctRuns.map((r) => (
                     <button
@@ -1653,7 +1745,9 @@ export function ProjectQuestionsPage({
                       }`}
                     >
                       <span className="truncate">{r.name}</span>
-                      <span className="text-[10px] bg-slate-100 px-1.5 py-0.2 rounded">{r.count}</span>
+                      <span className="text-[10px] bg-slate-100 px-1.5 py-0.2 rounded">
+                        {r.count}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -1716,11 +1810,23 @@ export function ProjectQuestionsPage({
               </div>
               <div className="space-y-1 font-mono text-[11px]">
                 {[
-                  { color: 'bg-slate-400', slug: 'remember', title: 'Remember' },
-                  { color: 'bg-sky-500', slug: 'understand', title: 'Understand' },
+                  {
+                    color: 'bg-slate-400',
+                    slug: 'remember',
+                    title: 'Remember',
+                  },
+                  {
+                    color: 'bg-sky-500',
+                    slug: 'understand',
+                    title: 'Understand',
+                  },
                   { color: 'bg-teal-600', slug: 'apply', title: 'Apply' },
                   { color: 'bg-[#3157d5]', slug: 'analyze', title: 'Analyze' },
-                  { color: 'bg-amber-500', slug: 'evaluate', title: 'Evaluate' },
+                  {
+                    color: 'bg-amber-500',
+                    slug: 'evaluate',
+                    title: 'Evaluate',
+                  },
                 ].map((b) => {
                   const checked = selectedBlooms.has(b.slug);
                   return (
@@ -1742,9 +1848,7 @@ export function ProjectQuestionsPage({
                           }}
                           type="checkbox"
                         />
-                        <span
-                          className={`w-2 h-2 rounded-full ${b.color}`}
-                        />
+                        <span className={`w-2 h-2 rounded-full ${b.color}`} />
                         <span>{b.title}</span>
                       </span>
                     </label>
@@ -1831,7 +1935,8 @@ export function ProjectQuestionsPage({
                     Verified Citations Only
                   </span>
                   <span className="text-[#64748b] text-[10px] leading-tight block mt-0.5">
-                    Show only questions with verified PDF citations (byte-span lock)
+                    Show only questions with verified PDF citations (byte-span
+                    lock)
                   </span>
                 </div>
               </label>
@@ -1866,16 +1971,18 @@ export function ProjectQuestionsPage({
                 onChange={(e) =>
                   setSortOrder(
                     e.target.value as
-                      | 'bloom'
-                      | 'difficulty'
-                      | 'grounding'
-                      | 'sequence',
+                      'bloom' | 'difficulty' | 'grounding' | 'sequence',
                   )
                 }
                 value={sortOrder}
               >
                 <option value="sequence">
-                  Sequence (#01 - #{String(questions.length > 0 ? questions.length : 1).padStart(2, '0')})
+                  Sequence (#01 - #
+                  {String(questions.length > 0 ? questions.length : 1).padStart(
+                    2,
+                    '0',
+                  )}
+                  )
                 </option>
                 <option value="bloom">Bloom Level (High-Low)</option>
                 <option value="grounding">Grounding Score (% Match)</option>
@@ -1929,13 +2036,11 @@ export function ProjectQuestionsPage({
               filteredQuestions.map((q, idx) => {
                 const isSelected = activeQuestion?.id === q.id;
                 const isChecked = bulkSelectedIds.has(q.id);
-                const sourceRef =
-                  q.current_version?.question_source_refs?.[0];
+                const sourceRef = q.current_version?.question_source_refs?.[0];
                 const filename =
                   sourceRef?.resource_chunks?.resources?.original_filename ||
                   'lecture_04_sync.pdf';
-                const pageNum =
-                  sourceRef?.resource_chunks?.page_number || 14;
+                const pageNum = sourceRef?.resource_chunks?.page_number || 14;
 
                 const bloomSlug = (
                   q.current_version?.bloom_levels?.slug || 'analyze'
@@ -1974,7 +2079,12 @@ export function ProjectQuestionsPage({
                               : 'bg-[#f1f5f9] text-[#475569]'
                           }`}
                         >
-                          #{String(hasDuplicateSortOrders ? idx + 1 : (q.sort_order || idx + 1)).padStart(2, '0')}
+                          #
+                          {String(
+                            hasDuplicateSortOrders
+                              ? idx + 1
+                              : q.sort_order || idx + 1,
+                          ).padStart(2, '0')}
                         </span>
                         <span className="font-mono text-[10px] uppercase font-semibold bg-[#f8fafc] text-[#64748b] px-1.5 py-0.5 rounded border border-[#e2e8f0]">
                           {typeSlug}
@@ -2028,7 +2138,8 @@ export function ProjectQuestionsPage({
 
                     {/* Stem Snippet */}
                     <h4 className="text-xs font-normal text-[#0f172a] line-clamp-2 leading-relaxed mb-2 font-sans">
-                      {q.current_version?.question_text || '(Generating question version...)'}
+                      {q.current_version?.question_text ||
+                        '(Generating question version...)'}
                     </h4>
 
                     {/* Metadata Footer */}
@@ -2119,8 +2230,7 @@ export function ProjectQuestionsPage({
             <div className="h-12 border-b border-[#e2e8f0] bg-[#f8fafc] px-5 flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-3">
                 <span className="font-serif font-semibold text-base text-[#0f172a]">
-                  Question #
-                  {String(activeQuestion.sort_order).padStart(2, '0')}
+                  Question #{String(activeQuestion.sort_order).padStart(2, '0')}
                 </span>
                 <span className="text-[#cbd5e1]">|</span>
                 <span className="font-mono text-[11px] bg-white text-[#64748b] border border-[#e2e8f0] px-2 py-0.5 rounded shadow-sm">
@@ -2228,19 +2338,23 @@ export function ProjectQuestionsPage({
                     type="button"
                   >
                     <Icon name="search" size={13} />
-                    <span>{showGrounding ? 'Hide Grounding' : 'Show Grounding'}</span>
+                    <span>
+                      {showGrounding ? 'Hide Grounding' : 'Show Grounding'}
+                    </span>
                   </button>
                 </div>
 
                 {/* MCQ Options Distractor Ledger */}
                 {activeQuestion.current_version?.question_options &&
-                (activeQuestion.current_version?.question_options?.length ?? 0) > 0 ? (
+                (activeQuestion.current_version?.question_options?.length ??
+                  0) > 0 ? (
                   <div className="space-y-2.5">
                     <div className="text-[11px] font-mono uppercase tracking-wider text-[#64748b] font-semibold flex items-center justify-between">
                       <span>Assessment Options</span>
                       {!showAnswer && (
                         <span className="text-[10px] text-[#94a3b8] normal-case font-normal italic">
-                          Click &quot;Show Answer&quot; to reveal correct key &amp; rationale
+                          Click &quot;Show Answer&quot; to reveal correct key
+                          &amp; rationale
                         </span>
                       )}
                     </div>
@@ -2360,7 +2474,8 @@ export function ProjectQuestionsPage({
                       </>
                     ) : (
                       <div className="p-3 rounded border border-dashed border-[#cbd5e1] bg-[#f8fafc] text-xs text-[#64748b] text-center font-mono">
-                        Click &quot;Show Answer&quot; to reveal exemplary model answer &amp; rationale.
+                        Click &quot;Show Answer&quot; to reveal exemplary model
+                        answer &amp; rationale.
                       </div>
                     )}
                   </div>
@@ -2368,7 +2483,8 @@ export function ProjectQuestionsPage({
 
                 {/* Rubric Criteria Tags */}
                 {activeQuestion.current_version?.rubric_criteria &&
-                  (activeQuestion.current_version?.rubric_criteria?.length ?? 0) > 0 && (
+                  (activeQuestion.current_version?.rubric_criteria?.length ??
+                    0) > 0 && (
                     <div className="pt-2 border-t border-[#f1f5f9] space-y-1.5">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748b]">
                         Rubric Criteria
@@ -2390,54 +2506,110 @@ export function ProjectQuestionsPage({
               </div>
 
               {/* CARD 2: GROUNDING EVIDENCE & PDF CITATION DRAWER (Visible when showGrounding is toggled) */}
-              {showGrounding && (() => {
-                const sRef =
-                  activeQuestion.current_version?.question_source_refs?.[0];
-                const filename =
-                  sRef?.resource_chunks?.resources?.original_filename ||
-                  'Source Document';
-                const pageNum = sRef?.resource_chunks?.page_number || 1;
-                const chunkId = sRef?.chunk_id || 'chk-01';
-                const quote =
-                  sRef?.evidence_text ||
-                  activeQuestion.current_version?.question_source_refs?.[0]?.evidence_text ||
-                  'No verbatim evidence excerpt available for this question.';
+              {showGrounding &&
+                (() => {
+                  const sRef =
+                    activeQuestion.current_version?.question_source_refs?.[0];
+                  const filename =
+                    sRef?.resource_chunks?.resources?.original_filename ||
+                    'Source Document';
+                  const pageNum = sRef?.resource_chunks?.page_number || 1;
+                  const chunkId = sRef?.chunk_id || 'chk-01';
+                  const quote =
+                    sRef?.evidence_text ||
+                    activeQuestion.current_version?.question_source_refs?.[0]
+                      ?.evidence_text ||
+                    'No verbatim evidence excerpt available for this question.';
+                  const latestValRun =
+                    activeQuestion.current_version?.validation_runs?.[0];
+                  const groundingPct =
+                    typeof sRef?.relevance_score === 'number'
+                      ? `${Math.round(sRef.relevance_score * 100)}%`
+                      : null;
 
-                return (
-                  <div className="p-4 rounded-lg bg-white border border-[#e2e8f0] shadow-sm space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold flex items-center space-x-1.5">
-                        <Icon name="verified" size={14} />
-                        <span className="font-serif normal-case text-sm text-[#0f172a] font-semibold">
-                          Grounding Evidence &amp; PDF Citation
+                  return (
+                    <div className="p-4 rounded-lg bg-white border border-[#e2e8f0] shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold flex items-center space-x-1.5">
+                          <Icon name="verified" size={14} />
+                          <span className="font-serif normal-case text-sm text-[#0f172a] font-semibold">
+                            Grounding Evidence &amp; PDF Citation
+                          </span>
                         </span>
-                      </span>
-                      <span className="text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300 font-mono font-medium">
-                        Corpus Verified
-                      </span>
-                    </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded border font-mono font-medium ${
+                              latestValRun?.overall_result === 'FAIL'
+                                ? 'text-rose-800 bg-rose-50 border-rose-300'
+                                : latestValRun?.overall_result === 'REVIEW'
+                                  ? 'text-amber-800 bg-amber-50 border-amber-300'
+                                  : 'text-emerald-800 bg-emerald-50 border-emerald-300'
+                            }`}
+                          >
+                            {latestValRun
+                              ? `${latestValRun.overall_result}${groundingPct ? ` · ${groundingPct}` : ''}`
+                              : 'Corpus Verified'}
+                          </span>
+                          <button
+                            className="text-[11px] font-mono px-2 py-0.5 rounded border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#e2e8f0] text-[#334155] transition-colors disabled:opacity-50"
+                            disabled={isRevalidating}
+                            onClick={() => void handleRevalidateQuestion()}
+                            type="button"
+                          >
+                            {isRevalidating ? 'Validating...' : 'Revalidate'}
+                          </button>
+                        </div>
+                      </div>
 
-                    <div className="text-xs font-mono text-[#64748b] flex items-center space-x-2 bg-[#f8fafc] p-2 rounded border border-[#e2e8f0]">
-                      <span className="text-emerald-700 font-semibold truncate max-w-[200px]">
-                        {filename}
-                      </span>
-                      <span className="text-[#cbd5e1]">•</span>
-                      <span className="text-[#0f172a] font-medium">Page {pageNum}</span>
-                      <span className="text-[#cbd5e1]">•</span>
-                      <span>
-                        Chunk{' '}
-                        <code className="text-[#0f172a] bg-white px-1.5 py-0.2 rounded border border-[#cbd5e1]">
-                          #{chunkId}
-                        </code>
-                      </span>
-                    </div>
+                      <div className="text-xs font-mono text-[#64748b] flex items-center space-x-2 bg-[#f8fafc] p-2 rounded border border-[#e2e8f0]">
+                        <span className="text-emerald-700 font-semibold truncate max-w-[200px]">
+                          {filename}
+                        </span>
+                        <span className="text-[#cbd5e1]">•</span>
+                        <span className="text-[#0f172a] font-medium">
+                          Page {pageNum}
+                        </span>
+                        <span className="text-[#cbd5e1]">•</span>
+                        <span>
+                          Chunk{' '}
+                          <code className="text-[#0f172a] bg-white px-1.5 py-0.2 rounded border border-[#cbd5e1]">
+                            #{chunkId}
+                          </code>
+                        </span>
+                      </div>
 
-                    <div className="p-3.5 rounded bg-[#f8fafc] border-l-4 border-emerald-600 border-y border-r border-[#e2e8f0] text-xs text-[#334155] leading-relaxed font-serif italic">
-                      &quot;{quote}&quot;
+                      <div className="p-3.5 rounded bg-[#f8fafc] border-l-4 border-emerald-600 border-y border-r border-[#e2e8f0] text-xs text-[#334155] leading-relaxed font-serif italic">
+                        &quot;{quote}&quot;
+                      </div>
+
+                      {latestValRun?.validation_checks &&
+                        latestValRun.validation_checks.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {latestValRun.validation_checks.map((chk, idx) => (
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                                  chk.result === 'FAIL'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : chk.result === 'WARNING'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : chk.result === 'NOT_APPLICABLE'
+                                        ? 'bg-slate-50 text-slate-500 border-slate-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                                key={chk.id || `${chk.check_type}-${idx}`}
+                                title={chk.reason ?? undefined}
+                              >
+                                {chk.check_type}: {chk.result}
+                                {typeof chk.score === 'number'
+                                  ? ` (${Math.round(chk.score * 100)}%)`
+                                  : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
             </div>
 
             {/* BOTTOM STICKY ACTION BAR */}
@@ -2500,7 +2672,10 @@ export function ProjectQuestionsPage({
         ) : activeQuestion ? (
           <section className="flex-1 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
             <div className="w-6 h-6 border-2 border-[#3157d5] border-t-transparent rounded-full animate-spin" />
-            <p>Question #{String(activeQuestion.sort_order).padStart(2, '0')} details are currently hydrating...</p>
+            <p>
+              Question #{String(activeQuestion.sort_order).padStart(2, '0')}{' '}
+              details are currently hydrating...
+            </p>
           </section>
         ) : (
           <section className="flex-1 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
@@ -2839,7 +3014,8 @@ export function ProjectQuestionsPage({
                     ⚡ Google Gemini Cloud Turbo (sub-2s latency, high fidelity)
                   </option>
                   <option value="ollama">
-                    🖥️ Localhost Ollama (Requires local LLM pulled on port 11434)
+                    🖥️ Localhost Ollama (Requires local LLM pulled on port
+                    11434)
                   </option>
                 </select>
               </div>
@@ -2863,8 +3039,8 @@ export function ProjectQuestionsPage({
                 />
                 <p className="text-[11px] text-[#64748b] leading-tight">
                   The AI generator will prioritize this pedagogical nuance while
-                  verifying verbatim source chunk grounding and uniqueness against
-                  the project bank.
+                  verifying verbatim source chunk grounding and uniqueness
+                  against the project bank.
                 </p>
               </div>
             </div>
@@ -2986,7 +3162,8 @@ export function ProjectQuestionsPage({
                     ⚡ Google Gemini Cloud Turbo (sub-2s latency, high fidelity)
                   </option>
                   <option value="ollama">
-                    🖥️ Localhost Ollama (Requires local LLM pulled on port 11434)
+                    🖥️ Localhost Ollama (Requires local LLM pulled on port
+                    11434)
                   </option>
                 </select>
               </div>

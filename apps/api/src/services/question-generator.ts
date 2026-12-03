@@ -8,9 +8,17 @@ import type {
 import { getAIProvider } from '../ai/providers/ai-provider.js';
 import {
   OllamaProvider,
+  defaultAIProvider,
   normalizeModelTag,
 } from '../ai/providers/ollama-provider.js';
 import { env } from '../config/env.js';
+import {
+  computeLexicalSimilarity,
+  persistValidationOutcome,
+  validateQuestionCandidate,
+  type PriorQuestionItem,
+  type QuestionValidationSummary,
+} from './question-validator.js';
 import { STOPWORDS } from './topic-inferencer.js';
 
 export function logGen(msg: string, data?: unknown) {
@@ -252,26 +260,7 @@ export interface RunGenerationOptions {
 }
 
 export function computeStemSimilarity(a: string, b: string): number {
-  const normA = a
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .trim();
-  const normB = b
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .trim();
-  if (normA === normB) return 1.0;
-
-  const wordsA = new Set(normA.split(/\s+/).filter((w) => w.length > 2));
-  const wordsB = new Set(normB.split(/\s+/).filter((w) => w.length > 2));
-  if (wordsA.size === 0 || wordsB.size === 0) return 0;
-
-  let intersection = 0;
-  for (const w of wordsA) {
-    if (wordsB.has(w)) intersection++;
-  }
-  const union = wordsA.size + wordsB.size - intersection;
-  return union > 0 ? intersection / union : 0;
+  return computeLexicalSimilarity(a, b);
 }
 
 function createPrng(seed: number) {
@@ -553,9 +542,9 @@ export async function executeGenerationRun(
       );
     }
 
-    // Fetch existing question stems in the project for cross-batch and in-run deduplication
-    // Query both questions table and question_versions table reliably
-    let existingStems: string[] = [];
+    // Fetch existing question stems & version IDs in the project for cross-batch and in-run deduplication
+    const existingStems: string[] = [];
+    const existingPriorItems: PriorQuestionItem[] = [];
     try {
       const { data: projectQuestions } = await client
         .from('questions')
@@ -570,12 +559,18 @@ export async function executeGenerationRun(
       if (versionIds.length > 0) {
         const { data: versionData } = await client
           .from('question_versions')
-          .select('question_text')
+          .select('id, question_text')
           .in('id', versionIds);
 
-        existingStems = (versionData ?? [])
-          .map((v) => v.question_text)
-          .filter(Boolean);
+        for (const v of versionData ?? []) {
+          if (v.question_text) {
+            existingStems.push(v.question_text);
+            existingPriorItems.push({
+              stem: v.question_text,
+              versionId: v.id,
+            });
+          }
+        }
       }
     } catch (stemFetchErr) {
       console.warn(
@@ -586,6 +581,50 @@ export async function executeGenerationRun(
       );
     }
     const inRunStems: string[] = [];
+    const inRunPriorItems: PriorQuestionItem[] = [];
+    const inRunEmbeddingCache = new Map<string, number[]>();
+
+    // Query pgvector semantic relevance scores per unique topic via match_resource_chunks RPC (graceful fallback if unavailable)
+    const topicVectorScores = new Map<string, Map<string, number>>();
+    const uniqueTopicIds = Array.from(
+      new Set(
+        planTargets
+          .map((t) => t.topicId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    for (const tid of uniqueTopicIds) {
+      const tName = topicMap.get(tid);
+      if (!tName) continue;
+      try {
+        const queryVec = await defaultAIProvider.embed(tName);
+        if (!queryVec) continue;
+        const { data: matchedRows, error: rpcErr } = await client.rpc(
+          'match_resource_chunks',
+          {
+            exclude_pyq: true,
+            filter_topic_id: null,
+            match_count: 50,
+            match_project_id: projectId,
+            query_embedding: JSON.stringify(queryVec),
+          },
+        );
+        if (!rpcErr && Array.isArray(matchedRows)) {
+          const scoreMap = new Map<string, number>();
+          for (const row of matchedRows as Array<{
+            id: string;
+            similarity: number;
+          }>) {
+            if (row?.id && typeof row.similarity === 'number') {
+              scoreMap.set(row.id, row.similarity);
+            }
+          }
+          topicVectorScores.set(tid, scoreMap);
+        }
+      } catch {
+        // Gracefully fall back to deterministic stratum + keyword matching
+      }
+    }
 
     // 6. Generate for plan targets (Batched on Cloud providers, single on local CPU)
     const isCloud = chosenProvider === 'gemini' || chosenProvider === 'groq';
@@ -618,6 +657,7 @@ export async function executeGenerationRun(
       Array<{
         chunk?: (typeof poolChunks)[0];
         planItemId: string;
+        semanticChunkSimilarity?: number | null;
         target: (typeof planTargets)[0];
         topicName: string;
       }>
@@ -684,18 +724,35 @@ export async function executeGenerationRun(
       );
       const unusedMapped = mappedChunks.filter((c) => !usedChunkIds.has(c.id));
 
+      const pickBestSemantic = (candidates: typeof poolChunks) => {
+        if (candidates.length === 0) return undefined;
+        const vecMap = target.topicId
+          ? topicVectorScores.get(target.topicId)
+          : undefined;
+        if (!vecMap || vecMap.size === 0) {
+          return candidates[tIdx % candidates.length];
+        }
+        return [...candidates].sort(
+          (a, b) => (vecMap.get(b.id) ?? 0) - (vecMap.get(a.id) ?? 0),
+        )[0];
+      };
+
       if (unusedStratumTopic.length > 0) {
-        selectedChunk = unusedStratumTopic[tIdx % unusedStratumTopic.length];
+        selectedChunk = pickBestSemantic(unusedStratumTopic);
       } else if (stratumTopicLinked.length > 0) {
-        selectedChunk = stratumTopicLinked[tIdx % stratumTopicLinked.length];
+        selectedChunk = pickBestSemantic(stratumTopicLinked);
       } else if (unusedStratumKeyword.length > 0) {
-        selectedChunk =
-          unusedStratumKeyword[tIdx % unusedStratumKeyword.length];
+        selectedChunk = pickBestSemantic(unusedStratumKeyword);
       } else if (stratumKeywordMatched.length > 0) {
-        selectedChunk =
-          stratumKeywordMatched[tIdx % stratumKeywordMatched.length];
+        selectedChunk = pickBestSemantic(stratumKeywordMatched);
       } else if (unusedStratum.length > 0) {
-        selectedChunk = unusedStratum[Math.floor(unusedStratum.length / 2)];
+        const vecMap = target.topicId
+          ? topicVectorScores.get(target.topicId)
+          : undefined;
+        selectedChunk =
+          vecMap && vecMap.size > 0
+            ? pickBestSemantic(unusedStratum)
+            : unusedStratum[Math.floor(unusedStratum.length / 2)];
       } else if (unusedMapped.length > 0) {
         selectedChunk = unusedMapped.reduce((best, curr) => {
           const bestDist = Math.abs(best.chunk_index - windowStart);
@@ -747,9 +804,16 @@ export async function executeGenerationRun(
         }
       }
 
+      const semanticChunkSimilarity =
+        selectedChunk && target.topicId
+          ? (topicVectorScores.get(target.topicId)?.get(selectedChunk.id) ??
+            null)
+          : null;
+
       currentBatch.push({
         chunk: selectedChunk,
         planItemId,
+        semanticChunkSimilarity,
         target,
         topicName,
       });
@@ -816,6 +880,7 @@ export async function executeGenerationRun(
         const {
           chunk: selectedChunk,
           planItemId,
+          semanticChunkSimilarity,
           target,
           topicName,
         } = itemParam;
@@ -877,21 +942,38 @@ export async function executeGenerationRun(
           }
 
           if (item) {
-            // Evaluate similarity against existing questions in this project and current run
-            const allPriorStems = [...existingStems, ...inRunStems];
-            let maxSim = 0;
-            let mostSimilarStem = '';
-            for (const prior of allPriorStems) {
-              const sim = computeStemSimilarity(item.stem, prior);
-              if (sim > maxSim) {
-                maxSim = sim;
-                mostSimilarStem = prior;
-              }
-            }
+            // Run multi-gate validation & semantic duplicate check
+            const allPriorItems: PriorQuestionItem[] = [
+              ...existingPriorItems,
+              ...inRunPriorItems,
+            ];
+            let activeChunkForRef = selectedChunk;
+            let activeChunkSimilarity = semanticChunkSimilarity ?? null;
 
-            if (blueprint.duplicate_policy === 'PREVENT' && maxSim > 0.82) {
+            let validationSummary = await validateQuestionCandidate({
+              chunkText: activeChunkForRef?.text,
+              citationAnchor: item.citation_anchor,
+              duplicatePolicy: blueprint.duplicate_policy,
+              embeddingCache: inRunEmbeddingCache,
+              explanation: item.explanation,
+              modelAnswer: item.model_answer,
+              options: item.options,
+              priorItems: allPriorItems,
+              questionType: target.typeSlug,
+              requestedBloom: target.bloomSlug,
+              requestedStyle: target.styleSlug,
+              semanticChunkSimilarity: activeChunkSimilarity,
+              stem: item.stem,
+              useEmbeddings: true,
+            });
+
+            const maxSim = validationSummary.duplicate.maxSimilarity;
+            const mostSimilarStem =
+              validationSummary.duplicate.matchedStem ?? '';
+
+            if (blueprint.duplicate_policy === 'PREVENT' && maxSim >= 0.82) {
               console.warn(
-                `[QuestionGenerator] Item #${target.sequenceNumber} duplicate detected (${(maxSim * 100).toFixed(1)}% similar to "${mostSimilarStem.slice(0, 40)}..."). Retrying with alternative chunk and varied temperature...`,
+                `[QuestionGenerator] Item #${target.sequenceNumber} duplicate detected (${(maxSim * 100).toFixed(1)}% similar via ${validationSummary.duplicate.method} to "${mostSimilarStem.slice(0, 40)}..."). Retrying with alternative chunk and varied temperature...`,
               );
               // Select an alternative chunk from another section of the document that has not been used yet
               const altChunk =
@@ -909,26 +991,39 @@ export async function executeGenerationRun(
                   chunk: altChunk,
                   maxExcerptChars: isLocal ? 500 : 1200,
                   planItemId,
-                  priorStems: allPriorStems,
+                  priorStems: [...existingStems, ...inRunStems],
                   refs,
                   runId,
                   target,
                   topicName,
                 });
-                let retrySim = 0;
-                for (const prior of allPriorStems) {
-                  const sim = computeStemSimilarity(retryItem.stem, prior);
-                  if (sim > retrySim) retrySim = sim;
-                }
-                if (retrySim <= 0.82) {
+                const retryValidation = await validateQuestionCandidate({
+                  chunkText: altChunk?.text,
+                  citationAnchor: retryItem.citation_anchor,
+                  duplicatePolicy: blueprint.duplicate_policy,
+                  embeddingCache: inRunEmbeddingCache,
+                  explanation: retryItem.explanation,
+                  modelAnswer: retryItem.model_answer,
+                  options: retryItem.options,
+                  priorItems: allPriorItems,
+                  questionType: target.typeSlug,
+                  requestedBloom: target.bloomSlug,
+                  requestedStyle: target.styleSlug,
+                  semanticChunkSimilarity: null,
+                  stem: retryItem.stem,
+                  useEmbeddings: true,
+                });
+                if (retryValidation.duplicate.maxSimilarity < 0.82) {
                   item = retryItem;
-                  maxSim = retrySim;
+                  activeChunkForRef = altChunk;
+                  activeChunkSimilarity = null;
+                  validationSummary = retryValidation;
                   retrySuccess = true;
                 } else {
                   console.warn(
-                    `[QuestionGenerator] Item #${target.sequenceNumber} retry candidate also exceeded duplicate threshold (${(retrySim * 100).toFixed(1)}%). Rejecting candidate per duplicate policy PREVENT.`,
+                    `[QuestionGenerator] Item #${target.sequenceNumber} retry candidate also exceeded duplicate threshold (${(retryValidation.duplicate.maxSimilarity * 100).toFixed(1)}%). Rejecting candidate per duplicate policy PREVENT.`,
                   );
-                  lastItemError = `Duplicate threshold exceeded (${(retrySim * 100).toFixed(1)}% similar to "${mostSimilarStem.slice(0, 40)}...").`;
+                  lastItemError = `Duplicate threshold exceeded (${(retryValidation.duplicate.maxSimilarity * 100).toFixed(1)}% similar to "${mostSimilarStem.slice(0, 40)}...").`;
                 }
               } catch (retryErr) {
                 lastItemError =
@@ -951,19 +1046,25 @@ export async function executeGenerationRun(
               const savedQuestion = await persistGeneratedQuestion({
                 baseSortOrder,
                 client,
-                dedupScore: maxSim,
+                dedupScore: validationSummary.duplicate.maxSimilarity,
                 item,
                 persistedIndex: generatedQuestions.length + 1,
                 planItemId,
                 projectId,
                 refs,
                 runId,
-                selectedChunkId: selectedChunk?.id,
+                selectedChunkId: activeChunkForRef?.id,
                 target,
+                validationSummary,
               });
 
               if (savedQuestion) {
                 inRunStems.push(item.stem);
+                inRunPriorItems.push({
+                  embedding: inRunEmbeddingCache.get(item.stem) ?? null,
+                  stem: item.stem,
+                  versionId: savedQuestion.version_id,
+                });
                 generatedQuestions.push(savedQuestion);
                 logGen(
                   `Item #${target.sequenceNumber} generated and saved successfully: "${item.stem.slice(0, 70)}..."`,
@@ -1204,14 +1305,33 @@ export async function executeGenerationRun(
         }
 
         if (replItem) {
-          const allPriorStems = [...existingStems, ...inRunStems];
-          let maxSim = 0;
-          for (const prior of allPriorStems) {
-            const sim = computeStemSimilarity(replItem.stem, prior);
-            if (sim > maxSim) maxSim = sim;
-          }
+          const allPriorItems: PriorQuestionItem[] = [
+            ...existingPriorItems,
+            ...inRunPriorItems,
+          ];
+          const replValidation = await validateQuestionCandidate({
+            chunkText: replChunk?.text,
+            citationAnchor: replItem.citation_anchor,
+            duplicatePolicy: blueprint.duplicate_policy,
+            embeddingCache: inRunEmbeddingCache,
+            explanation: replItem.explanation,
+            modelAnswer: replItem.model_answer,
+            options: replItem.options,
+            priorItems: allPriorItems,
+            questionType: replTarget.typeSlug,
+            requestedBloom: replTarget.bloomSlug,
+            requestedStyle: replTarget.styleSlug,
+            semanticChunkSimilarity: replTarget.topicId
+              ? (topicVectorScores
+                  .get(replTarget.topicId)
+                  ?.get(replChunk?.id ?? '') ?? null)
+              : null,
+            stem: replItem.stem,
+            useEmbeddings: true,
+          });
+          const maxSim = replValidation.duplicate.maxSimilarity;
 
-          if (blueprint.duplicate_policy === 'PREVENT' && maxSim > 0.82) {
+          if (blueprint.duplicate_policy === 'PREVENT' && maxSim >= 0.82) {
             logGen(
               `Replacement item #${replSeqNum} duplicate detected (${(maxSim * 100).toFixed(1)}%). Marking FAILED.`,
             );
@@ -1232,10 +1352,16 @@ export async function executeGenerationRun(
               runId,
               selectedChunkId: replChunk?.id,
               target: replTarget,
+              validationSummary: replValidation,
             });
 
             if (saved) {
               inRunStems.push(replItem.stem);
+              inRunPriorItems.push({
+                embedding: inRunEmbeddingCache.get(replItem.stem) ?? null,
+                stem: replItem.stem,
+                versionId: saved.version_id,
+              });
               generatedQuestions.push(saved);
               await client
                 .from('generation_plan_items')
@@ -1962,11 +2088,12 @@ async function persistGeneratedQuestion(params: {
   runId: string;
   selectedChunkId?: string;
   target: PlanTarget;
-}): Promise<GeneratedQuestionItem | null> {
+  validationSummary?: QuestionValidationSummary;
+}): Promise<(GeneratedQuestionItem & { version_id?: string }) | null> {
   const {
     baseSortOrder = 0,
     client,
-    dedupScore = 0.12,
+    dedupScore = 0,
     item,
     persistedIndex,
     planItemId,
@@ -1975,6 +2102,7 @@ async function persistGeneratedQuestion(params: {
     runId,
     selectedChunkId,
     target,
+    validationSummary,
   } = params;
 
   // 1. Insert question shell with strictly contiguous monotonic sort order
@@ -2056,62 +2184,50 @@ async function persistGeneratedQuestion(params: {
     }
   }
 
-  // 5. If chunk available, insert source reference
+  const computedGroundingScore = validationSummary?.groundingScore ?? 0.5;
+
+  // 5. If chunk available, insert source reference with computed grounding relevance score
   if (selectedChunkId) {
     await client.from('question_source_refs').insert({
       chunk_id: selectedChunkId,
       evidence_text: item.citation_anchor || item.evidence_quote || null,
       question_version_id: versionId,
-      relevance_score: 0.994,
+      relevance_score: computedGroundingScore,
     });
   }
 
-  // 6. Record validation run and checks
-  const { data: valRun } = await client
-    .from('validation_runs')
-    .insert({
-      overall_result: 'PASS',
-      question_version_id: versionId,
-      status: 'COMPLETED',
-      validator_version: 'v1.0.0',
-    })
-    .select('id')
-    .single();
-
-  if (valRun) {
-    await client.from('validation_checks').insert([
-      {
-        check_type: 'GROUNDING',
-        evidence: { citation: item.citation_anchor },
-        reason: 'Verified against source chunk text byte-span',
-        result: 'PASS',
-        score: 0.994,
-        validation_run_id: valRun.id,
-      },
-      {
-        check_type: 'DEDUPLICATION',
-        evidence: { max_similarity: Number(dedupScore.toFixed(3)) },
-        reason:
-          dedupScore < 0.82
-            ? `Cosine/token similarity ${dedupScore.toFixed(2)} < 0.82 threshold against project items`
-            : `Similarity ${dedupScore.toFixed(2)} exceeds 0.82 threshold`,
-        result: dedupScore < 0.82 ? 'PASS' : 'FLAG',
-        score: Number(dedupScore.toFixed(3)),
-        validation_run_id: valRun.id,
-      },
-      {
-        check_type: 'SCHEMA',
-        evidence: { valid_distractors: true },
-        reason: 'Output matches required specification constraints',
-        result: 'PASS',
-        score: 1.0,
-        validation_run_id: valRun.id,
-      },
-    ]);
+  // 6. Record validation run, multi-gate checks, and semantic duplicate matches
+  if (validationSummary) {
+    await persistValidationOutcome({
+      client,
+      questionVersionId: versionId,
+      summary: validationSummary,
+    });
+  } else {
+    const fallbackSummary = await validateQuestionCandidate({
+      citationAnchor: item.citation_anchor,
+      explanation: item.explanation,
+      modelAnswer: item.model_answer,
+      options: item.options,
+      priorItems: [],
+      questionType: target.typeSlug,
+      requestedBloom: target.bloomSlug,
+      requestedStyle: target.styleSlug,
+      stem: item.stem,
+      useEmbeddings: false,
+    });
+    if (dedupScore > 0) {
+      fallbackSummary.duplicate.maxSimilarity = dedupScore;
+    }
+    await persistValidationOutcome({
+      client,
+      questionVersionId: versionId,
+      summary: fallbackSummary,
+    });
   }
 
   return {
-    attribution_score: 0.994,
+    attribution_score: computedGroundingScore,
     bloom_level: target.bloomSlug,
     citation_anchor: item.citation_anchor,
     correct_answer: item.options?.find((o) => o.is_correct)?.option_text,
@@ -2130,6 +2246,7 @@ async function persistGeneratedQuestion(params: {
     stem: item.stem,
     style: target.styleSlug,
     topic_id: target.topicId,
+    version_id: versionId,
     version_number: 1,
   };
 }
@@ -2314,13 +2431,14 @@ export async function regenerateQuestionInPlace(
     }
   }
 
-  // 5. Gather existing question stems in the project for deduplication guardrail
+  // 5. Gather existing question stems & version IDs in the project for semantic deduplication guardrail
   const { data: projectQuestions } = await client
     .from('questions')
     .select(
       `
       id,
       current_version:question_versions!fk_questions_current_version (
+        id,
         question_text
       )
     `,
@@ -2329,13 +2447,21 @@ export async function regenerateQuestionInPlace(
     .neq('id', questionId)
     .is('archived_at', null);
 
-  const existingStems = (projectQuestions ?? [])
-    .map(
-      (q) =>
-        (q as unknown as { current_version?: { question_text?: string } })
-          .current_version?.question_text,
-    )
-    .filter(Boolean) as string[];
+  const existingPriorItems: PriorQuestionItem[] = (projectQuestions ?? [])
+    .map((q): PriorQuestionItem | null => {
+      const ver = (
+        q as unknown as {
+          current_version?: { id?: string; question_text?: string };
+        }
+      ).current_version;
+      return ver?.question_text
+        ? {
+            stem: ver.question_text,
+            ...(ver.id ? { versionId: ver.id } : {}),
+          }
+        : null;
+    })
+    .filter((x): x is PriorQuestionItem => x !== null);
 
   // 6. Build Target & Blueprint
   const target: PlanTarget = {
@@ -2398,12 +2524,24 @@ export async function regenerateQuestionInPlace(
     topicName: activeTopicName,
   });
 
-  // Check deduplication against project question bank (< 0.82 threshold)
-  let maxSimilarity = 0;
-  for (const exStem of existingStems) {
-    const sim = computeStemSimilarity(synthesized.stem, exStem);
-    if (sim > maxSimilarity) maxSimilarity = sim;
-  }
+  // Check semantic & lexical deduplication + multi-gate validation against project question bank (< 0.82 threshold)
+  const regenEmbeddingCache = new Map<string, number[]>();
+  let regenValidation = await validateQuestionCandidate({
+    chunkText: chunkContent,
+    citationAnchor: synthesized.citation_anchor,
+    duplicatePolicy: 'PREVENT',
+    embeddingCache: regenEmbeddingCache,
+    explanation: synthesized.explanation,
+    modelAnswer: synthesized.model_answer,
+    options: synthesized.options,
+    priorItems: existingPriorItems,
+    questionType: activeTypeSlug,
+    requestedBloom: activeBloomSlug,
+    requestedStyle: activeStyleSlug,
+    stem: synthesized.stem,
+    useEmbeddings: true,
+  });
+  let maxSimilarity = regenValidation.duplicate.maxSimilarity;
 
   if (maxSimilarity >= 0.82) {
     synthesized = await synthesizeQuestionItem({
@@ -2422,11 +2560,22 @@ export async function regenerateQuestionInPlace(
       topicName: activeTopicName,
     });
 
-    maxSimilarity = 0;
-    for (const exStem of existingStems) {
-      const sim = computeStemSimilarity(synthesized.stem, exStem);
-      if (sim > maxSimilarity) maxSimilarity = sim;
-    }
+    regenValidation = await validateQuestionCandidate({
+      chunkText: chunkContent,
+      citationAnchor: synthesized.citation_anchor,
+      duplicatePolicy: 'PREVENT',
+      embeddingCache: regenEmbeddingCache,
+      explanation: synthesized.explanation,
+      modelAnswer: synthesized.model_answer,
+      options: synthesized.options,
+      priorItems: existingPriorItems,
+      questionType: activeTypeSlug,
+      requestedBloom: activeBloomSlug,
+      requestedStyle: activeStyleSlug,
+      stem: synthesized.stem,
+      useEmbeddings: true,
+    });
+    maxSimilarity = regenValidation.duplicate.maxSimilarity;
 
     if (maxSimilarity >= 0.82) {
       throw new Error(
@@ -2494,7 +2643,7 @@ export async function regenerateQuestionInPlace(
       }
     }
 
-    // Update source ref evidence
+    // Update source ref evidence with computed grounding score
     if (selectedChunkId) {
       const { data: existingRef } = await client
         .from('question_source_refs')
@@ -2509,7 +2658,7 @@ export async function regenerateQuestionInPlace(
             chunk_id: selectedChunkId,
             evidence_text:
               synthesized.citation_anchor || synthesized.evidence_quote || null,
-            relevance_score: 0.994,
+            relevance_score: regenValidation.groundingScore,
           })
           .eq('id', existingRef.id);
         if (updateRefErr) {
@@ -2525,7 +2674,7 @@ export async function regenerateQuestionInPlace(
             evidence_text:
               synthesized.citation_anchor || synthesized.evidence_quote || null,
             question_version_id: versionId,
-            relevance_score: 0.994,
+            relevance_score: regenValidation.groundingScore,
           });
         if (insertRefErr) {
           throw new Error(
@@ -2534,6 +2683,12 @@ export async function regenerateQuestionInPlace(
         }
       }
     }
+
+    await persistValidationOutcome({
+      client,
+      questionVersionId: versionId,
+      summary: regenValidation,
+    });
   }
 
   // 9. Reset question status to AVAILABLE and touch updated_at

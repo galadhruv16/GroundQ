@@ -59,3 +59,16 @@ test('opens the Stitch account creation and recovery routes', async ({
     0,
   );
 });
+
+test('redirects unauthenticated protected workspace routes cleanly to sign-in', async ({
+  page,
+}) => {
+  await page.goto('/app');
+  await expect(page).toHaveURL(/\/sign-in/);
+  await expect(
+    page.getByRole('heading', { name: 'Welcome back' }),
+  ).toBeVisible();
+
+  await page.goto('/projects/123e4567-e89b-12d3-a456-426614174000/questions');
+  await expect(page).toHaveURL(/\/sign-in/);
+});

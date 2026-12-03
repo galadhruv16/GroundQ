@@ -8,6 +8,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "start": "node scripts/start-groundq.mjs",
     "dev": "corepack pnpm run dev:prepare && corepack pnpm --parallel --filter @groundq/web --filter @groundq/api dev",
     "dev:prepare": "corepack pnpm --filter @groundq/contracts build && node scripts/check-dev-ports.mjs",
     "build": "corepack pnpm -r --workspace-concurrency=1 build",
@@ -16,7 +17,8 @@
     "format:check": "prettier --check .",
     "typecheck": "corepack pnpm -r --workspace-concurrency=1 typecheck",
     "test": "corepack pnpm -r --workspace-concurrency=1 test",
-    "test:e2e": "corepack pnpm exec playwright test"
+    "test:e2e": "corepack pnpm exec playwright test",
+    "benchmark:ablation": "corepack pnpm --filter @groundq/api exec tsx src/scripts/benchmark-ablation.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
