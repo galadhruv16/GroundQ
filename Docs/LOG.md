@@ -4,6 +4,56 @@ This file records the actual implementation state of the project.
 
 Agents must read this file before making changes.
 
+## [2026-12-03] — Authentication Pages Consistency & Copy Cleanup
+
+### Type
+Frontend UI / Styling / Copy / Testing
+
+### Status
+Implemented and verified across TypeScript typecheck, ESLint, monorepo Vitest unit suite (`5` contracts + `91` API + `56` web = `152` passed), production build, and Playwright E2E suite (`4/4` passed).
+
+### Changes
+- **Shared Auth Shell & Controls (`apps/web/src/app/components/ui.tsx`)**:
+  - Updated `PortalHeader` to align with the landing page's `SiteHeader` (`.shell`, full-scale `Logo`, concise `Product`, `How it works`, `Features`, and `Back to home` links; removed duplicate links and decorative empty account badge).
+  - Updated `PortalFooter` to match `.site-footer` (`© 2026 GroundQ. Built for better questions.`, removing `"Academic Systems. Precision Grounded Reasoning."` and `"◉ SOURCE 100% Academic Grounding Verified"`).
+  - Standardized `GoogleButton` with an inline multi-color Google `G` SVG and `"Continue with Google"` label plus loading feedback.
+  - Replaced `PortalField`'s inline glyph password toggle (`◉`/`○`) with crisp `eye`/`eyeOff` SVG icons in `Icon`, moved the toggle outside `<label>`, and removed decorative badge fallbacks.
+- **Unified Auth Flows (`apps/web/src/app/pages/AuthPages.tsx`, `apps/web/src/app/components/AuthGuards.tsx`)**:
+  - Standardized `SignInPage`, `CreateAccountPage`, `PasswordRecoveryPage`, and `UpdatePasswordPage` onto a unified card structure, shared `AuthModeTabs` (`Sign in` / `Create account` preserving `?redirectTo=`), shared `evaluatePassword` / `PasswordStrengthMeter` with live rule checkmarks and mismatch indicator, and unified `resolveSafeRedirect` handling across email/password and Google OAuth flows.
+  - Removed AI-generated protocol/jargon copy (`VERIFIED ACADEMIC ACCESS`, `INSTITUTIONAL PROTOCOL V1.0.5`, `GROUNDQ / AUTH PROTOCOL`, `INSTITUTIONAL ACCESS PORTAL`, `Sign in with local/Ollama Federation`, `sovereign cognitive control...`, decorative field badges, unwired/consent checkboxes, and placeholder persona data) as well as `"Verifying academic credentials…"` in `ProtectedRoute` (`AuthGuards.tsx`, replaced with `"Loading workspace…"`).
+- **Theme-Aligned Styles (`apps/web/src/styles/index.css`)**:
+  - Rewrote `.portal-*` CSS rules from sub-scale (`6px`–`10px`) sizing to readable `13px`–`14px` UI typography, `Newsreader` headings (`32px`), uniform `440px` card width, aligned `42px`/`44px` input and button geometry, GroundQ `#fbf8fc` / `#3157d5` / `#e4e1e6` tokens, and proper `.portal-error` / `.portal-notice` alert styling.
+- **Tests (`apps/web/test/app.test.tsx`, `tests/e2e/scaffold.spec.ts`)**:
+  - Added Vitest coverage for consistent sign-in/sign-up controls, redirect preservation, live password strength/mismatch feedback, and absence of removed protocol copy.
+  - Updated Playwright assertions for cleaned labels (`Email`, `Continue with Google`) and added a card width equality check (`signInCardBox.width === signUpCardBox.width`).
+
+### Verification
+- `corepack pnpm typecheck` — passed with 0 errors across `@groundq/contracts`, `@groundq/api`, and `@groundq/web`.
+- `corepack pnpm lint` — passed with 0 errors and 0 warnings across the workspace.
+- `corepack pnpm test` — passed (`5` contracts + `91` API + `56` web = `152` passed).
+- `corepack pnpm build` — passed cleanly (`dist/assets/index-CMZZDEjP.css`, `dist/assets/index-IV_NlRAA.js`).
+- `corepack pnpm test:e2e` — passed (`4/4` Playwright tests).
+
+## [2026-12-03] — Upload Modal Viewport Fitting & Classification Tile Fix
+
+### Type
+Frontend UI / Responsive Layout Bugfix
+
+### Status
+Implemented and verified across TypeScript typecheck, ESLint, monorepo Vitest suite (`5` contracts + `91` API + `56` web = `152` passed), and production build.
+
+### Changes
+- **Upload Dialog Layout (`apps/web/src/app/pages/ProjectResourcesPage.tsx`)**:
+  - Bounded the Upload Modal container to `max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)]` and widened it from `max-w-xl` to `max-w-2xl`.
+  - Pinned the header and footer (`shrink-0`) and made the body independently scrollable (`flex-1 min-h-0 overflow-y-auto`) with tighter vertical spacing on the dropzone so staging a file never clips the close button or action buttons (`Cancel` / `Confirm & Staging`) on shorter screens.
+  - Added `min-w-0`, tighter padding (`px-2 py-2.5`), and wrapping label text (`text-[11px] leading-tight break-words`) on classification tiles so `"Presentation (Slides)"` fits cleanly inside the 5-column desktop grid.
+
+### Verification
+- `corepack pnpm typecheck` — passed with 0 errors across `@groundq/contracts`, `@groundq/api`, and `@groundq/web`.
+- `corepack pnpm lint` — passed with 0 errors and 0 warnings.
+- `corepack pnpm test` — passed (`5` contracts + `91` API + `56` web = `152` passed).
+- `corepack pnpm build` — passed cleanly (`dist/assets/index-C-rOL09_.css` verified to include `100dvh` bounds).
+
 ## [2026-12-03] — Single-Command Project Launcher (`npm start`)
 
 ### Type

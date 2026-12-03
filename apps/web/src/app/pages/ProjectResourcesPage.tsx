@@ -13,7 +13,10 @@ import type {
 } from '@groundq/contracts';
 import { getSupabaseClient } from '../../lib/supabase';
 import { Icon, Logo } from '../components/ui';
-import { getCachedProject, updateProjectCache } from '../services/session-store';
+import {
+  getCachedProject,
+  updateProjectCache,
+} from '../services/session-store';
 
 interface ProjectInfo {
   created_at: string;
@@ -149,18 +152,22 @@ export function ProjectResourcesPage({
   const navigate = useNavigate();
 
   const cached = projectId ? getCachedProject(projectId) : null;
-  const rawCachedList = Array.isArray(cached?.resources) ? cached.resources : [];
+  const rawCachedList = Array.isArray(cached?.resources)
+    ? cached.resources
+    : [];
   const initialCachedResources: ResourceItem[] = (
     initialResources ?? rawCachedList
+  )
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ).map((r: any) => ({
-    ...r,
-    checksum_sha256: r.checksum_sha256 || r.id?.substring(0, 8) || 'pending',
-    file_size_bytes: typeof r.file_size_bytes === 'number' ? r.file_size_bytes : 0,
-    original_filename: r.original_filename || 'Document.pdf',
-    resource_kind: r.resource_kind || 'STUDY_MATERIAL',
-    status: r.status || 'READY_TO_PROCESS',
-  }));
+    .map((r: any) => ({
+      ...r,
+      checksum_sha256: r.checksum_sha256 || r.id?.substring(0, 8) || 'pending',
+      file_size_bytes:
+        typeof r.file_size_bytes === 'number' ? r.file_size_bytes : 0,
+      original_filename: r.original_filename || 'Document.pdf',
+      resource_kind: r.resource_kind || 'STUDY_MATERIAL',
+      status: r.status || 'READY_TO_PROCESS',
+    }));
 
   const [project, setProject] = useState<ProjectInfo | null>(
     (cached?.project as ProjectInfo | null) ?? null,
@@ -193,13 +200,18 @@ export function ProjectResourcesPage({
 
   // Dual-Engine Topic Inference State
   const [isInferModalOpen, setIsInferModalOpen] = useState(false);
-  const [inferProvider, setInferProvider] = useState<'gemini' | 'ollama' | 'groq'>('ollama');
+  const [inferProvider, setInferProvider] = useState<
+    'gemini' | 'ollama' | 'groq'
+  >('ollama');
   const [inferModel, setInferModel] = useState('mistral:latest');
   const [isInferringTopics, setIsInferringTopics] = useState(false);
 
   // PYQ Pattern Analysis State
-  const [analyzingPyqResourceId, setAnalyzingPyqResourceId] = useState<string | null>(null);
-  const [activePyqPattern, setActivePyqPattern] = useState<PyqAnalysisPattern | null>(null);
+  const [analyzingPyqResourceId, setAnalyzingPyqResourceId] = useState<
+    string | null
+  >(null);
+  const [activePyqPattern, setActivePyqPattern] =
+    useState<PyqAnalysisPattern | null>(null);
   const [showPyqBlueprintModal, setShowPyqBlueprintModal] = useState(false);
   const [pyqAnalysisError, setPyqAnalysisError] = useState<string | null>(null);
 
@@ -237,7 +249,6 @@ export function ProjectResourcesPage({
       setAnalyzingPyqResourceId(null);
     }
   };
-
 
   const handleStartTopicInference = async () => {
     if (!projectId) return;
@@ -318,7 +329,10 @@ export function ProjectResourcesPage({
                   }
                   if (run?.metadata?.stage) {
                     const st = String(run.metadata.stage);
-                    const meta = (run.metadata || {}) as Record<string, unknown>;
+                    const meta = (run.metadata || {}) as Record<
+                      string,
+                      unknown
+                    >;
                     processingStage =
                       st === 'DOWNLOADING_FILE'
                         ? 'Stage 1 of 4: Retrieving document'
@@ -910,7 +924,10 @@ export function ProjectResourcesPage({
                               r.failure_reason?.includes('extractable')),
                         )?.original_filename ?? 'Uploaded Document'}
                       </code>{' '}
-                      contains scanned images or handwritten text. Local OCR is not available in GroundQ. Please upload a selectable digital text document (PDF with selectable text, DOCX, or PPTX).
+                      contains scanned images or handwritten text. Local OCR is
+                      not available in GroundQ. Please upload a selectable
+                      digital text document (PDF with selectable text, DOCX, or
+                      PPTX).
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 font-body-sm text-body-sm">
                       <button
@@ -1144,16 +1161,23 @@ export function ProjectResourcesPage({
                           const isFailed = res.status === 'FAILED';
 
                           const filename = res.original_filename || '';
-                          const ext = filename.split('.').pop()?.toLowerCase() || 'pdf';
+                          const ext =
+                            filename.split('.').pop()?.toLowerCase() || 'pdf';
                           const isPptx =
                             ext === 'pptx' ||
                             ext === 'ppt' ||
                             res.resource_kind === 'PRESENTATION';
                           const isDocx = ext === 'docx' || ext === 'doc';
-                          const isImage = ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
+                          const isImage = [
+                            'png',
+                            'jpg',
+                            'jpeg',
+                            'webp',
+                          ].includes(ext);
                           const isVisionOcr = Boolean(
                             res.metadata?.ocr_applied ||
-                              res.metadata?.reason === 'SCANNED_OR_HANDWRITTEN_PDF',
+                            res.metadata?.reason ===
+                              'SCANNED_OR_HANDWRITTEN_PDF',
                           );
 
                           return (
@@ -1238,12 +1262,19 @@ export function ProjectResourcesPage({
                                         SHA-256:
                                       </span>
                                       <code className="text-on-surface">
-                                        {(res.checksum_sha256 || res.id || 'pending').slice(0, 8)}..
+                                        {(
+                                          res.checksum_sha256 ||
+                                          res.id ||
+                                          'pending'
+                                        ).slice(0, 8)}
+                                        ..
                                       </code>
                                       <span>•</span>
                                       <span>
                                         {res.created_at
-                                          ? new Date(res.created_at).toLocaleDateString()
+                                          ? new Date(
+                                              res.created_at,
+                                            ).toLocaleDateString()
                                           : 'Recent'}
                                       </span>
                                     </div>
@@ -1266,7 +1297,9 @@ export function ProjectResourcesPage({
                                 >
                                   {res.resource_kind === 'PYQ'
                                     ? 'PYQ Exam Paper'
-                                    : (res.resource_kind || 'STUDY_MATERIAL').replace('_', ' ')}
+                                    : (
+                                        res.resource_kind || 'STUDY_MATERIAL'
+                                      ).replace('_', ' ')}
                                 </span>
                               </td>
 
@@ -1610,7 +1643,10 @@ export function ProjectResourcesPage({
                   {(selectedDrawerResource.status || 'READY').replace('_', ' ')}
                 </span>
                 <span className="font-label-sm text-label-sm text-on-surface-variant">
-                  Type: {(selectedDrawerResource.resource_kind || 'STUDY_MATERIAL').replace('_', ' ')}
+                  Type:{' '}
+                  {(
+                    selectedDrawerResource.resource_kind || 'STUDY_MATERIAL'
+                  ).replace('_', ' ')}
                 </span>
               </div>
             </div>
@@ -1627,7 +1663,9 @@ export function ProjectResourcesPage({
                     'Document extraction could not be completed.'}
                 </p>
                 <div className="mt-1 pt-1.5 border-t border-error/20 text-label-sm text-outline">
-                  Local OCR is not available in GroundQ. Please upload selectable digital text documents (PDF with selectable text, DOCX, or PPTX).
+                  Local OCR is not available in GroundQ. Please upload
+                  selectable digital text documents (PDF with selectable text,
+                  DOCX, or PPTX).
                 </div>
               </div>
             )}
@@ -1648,7 +1686,9 @@ export function ProjectResourcesPage({
                 <span className="text-on-surface-variant">File size:</span>
                 <span className="font-label-sm text-label-sm text-on-surface">
                   {formatBytes(selectedDrawerResource.file_size_bytes || 0)} (
-                  {(selectedDrawerResource.file_size_bytes || 0).toLocaleString()}{' '}
+                  {(
+                    selectedDrawerResource.file_size_bytes || 0
+                  ).toLocaleString()}{' '}
                   bytes)
                 </span>
               </div>
@@ -1658,14 +1698,16 @@ export function ProjectResourcesPage({
                 </span>
                 <div className="flex items-center gap-1">
                   <code className="font-label-sm text-label-sm text-primary bg-surface-container-lowest px-1.5 py-0.5 rounded border border-outline-variant/30">
-                    {selectedDrawerResource.checksum_sha256 || selectedDrawerResource.id}
+                    {selectedDrawerResource.checksum_sha256 ||
+                      selectedDrawerResource.id}
                   </code>
                   <button
                     aria-label="Copy Checksum"
                     className="text-outline hover:text-on-surface p-0.5"
                     onClick={() =>
                       navigator.clipboard.writeText(
-                        selectedDrawerResource.checksum_sha256 || selectedDrawerResource.id,
+                        selectedDrawerResource.checksum_sha256 ||
+                          selectedDrawerResource.id,
                       )
                     }
                     type="button"
@@ -1908,22 +1950,22 @@ export function ProjectResourcesPage({
 
       {/* Upload Modal Dialog */}
       {isUploadOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-surface-container-lowest rounded-lg shadow-2xl overflow-hidden flex flex-col border border-outline-variant/40">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] bg-surface-container-lowest rounded-lg shadow-2xl overflow-hidden flex flex-col border border-outline-variant/40">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-surface-container-low flex items-center justify-between border-b border-outline-variant/30">
-              <div>
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 sm:py-4 bg-surface-container-low flex items-center justify-between gap-3 border-b border-outline-variant/30">
+              <div className="min-w-0">
                 <h3 className="font-headline-md text-headline-md text-on-surface">
                   Upload study resource
                 </h3>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                <p className="font-body-sm text-body-sm text-on-surface-variant truncate">
                   Deterministically anchored to project{' '}
                   {project?.name ?? 'CS-842'}
                 </p>
               </div>
               <button
                 aria-label="Close upload modal"
-                className="p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+                className="shrink-0 p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
                 onClick={() => {
                   setIsUploadOpen(false);
                   setStagedFile(null);
@@ -1936,7 +1978,7 @@ export function ProjectResourcesPage({
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 flex flex-col gap-5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 flex flex-col gap-4">
               {/* Classification Radio Options */}
               <div>
                 <span className="block font-label-sm text-label-sm uppercase text-on-surface-variant mb-2 font-semibold">
@@ -1953,7 +1995,7 @@ export function ProjectResourcesPage({
                     ] as const
                   ).map((option) => (
                     <label
-                      className={`flex flex-col items-center justify-center p-3 rounded cursor-pointer transition-colors border ${
+                      className={`min-w-0 flex flex-col items-center justify-center px-2 py-2.5 rounded cursor-pointer transition-colors border ${
                         uploadKind === option.id
                           ? 'bg-primary/10 border-primary text-primary font-medium'
                           : 'bg-surface-container border-transparent text-on-surface hover:bg-surface-container-high'
@@ -1982,7 +2024,7 @@ export function ProjectResourcesPage({
                         }
                         size={20}
                       />
-                      <span className="font-label-sm text-label-sm text-center mt-1">
+                      <span className="font-label-sm text-[11px] leading-tight text-center mt-1.5 break-words">
                         {option.label}
                       </span>
                     </label>
@@ -1992,7 +2034,7 @@ export function ProjectResourcesPage({
 
               {/* Drag & Drop Zone */}
               <div
-                className="p-8 rounded bg-surface-container-low border-2 border-dashed border-outline-variant flex flex-col items-center justify-center text-center cursor-pointer hover:bg-surface-container transition-all relative"
+                className="p-5 sm:p-6 rounded bg-surface-container-low border-2 border-dashed border-outline-variant flex flex-col items-center justify-center text-center cursor-pointer hover:bg-surface-container transition-all relative"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={handleFileDrop}
               >
@@ -2002,8 +2044,8 @@ export function ProjectResourcesPage({
                   onChange={handleFileInput}
                   type="file"
                 />
-                <div className="w-12 h-12 rounded-full bg-surface-container-lowest text-primary flex items-center justify-center mb-2 shadow-sm border border-outline-variant/20">
-                  <Icon name="upload" size={24} />
+                <div className="w-10 h-10 rounded-full bg-surface-container-lowest text-primary flex items-center justify-center mb-2 shadow-sm border border-outline-variant/20">
+                  <Icon name="upload" size={20} />
                 </div>
                 <p className="font-body-md text-body-md text-on-surface font-medium">
                   Drop document or image here, or{' '}
@@ -2012,10 +2054,13 @@ export function ProjectResourcesPage({
                   </span>
                 </p>
                 <span className="font-label-sm text-label-sm text-on-surface-variant mt-1">
-                  PDF (selectable & scanned), PPTX Presentations, DOCX, PNG/JPG/WEBP (Max 100 MB)
+                  PDF (selectable & scanned), PPTX Presentations, DOCX,
+                  PNG/JPG/WEBP (Max 100 MB)
                 </span>
                 <span className="font-label-sm text-[11px] text-primary font-medium mt-1">
-                  ✦ In local-only mode, upload selectable digital text documents (PDF, DOCX, PPTX). Scanned images require selectable digital text.
+                  ✦ In local-only mode, upload selectable digital text documents
+                  (PDF, DOCX, PPTX). Scanned images require selectable digital
+                  text.
                 </span>
               </div>
 
@@ -2081,7 +2126,7 @@ export function ProjectResourcesPage({
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 bg-surface-container-low flex items-center justify-between border-t border-outline-variant/30">
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 sm:py-4 bg-surface-container-low flex items-center justify-between gap-3 border-t border-outline-variant/30">
               <span className="font-label-sm text-label-sm text-outline">
                 SHA verification on commit
               </span>
@@ -2121,7 +2166,8 @@ export function ProjectResourcesPage({
                   Select AI Topic Extraction Engine
                 </h3>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-                  Synthesize an academic curriculum hierarchy from your indexed resources.
+                  Synthesize an academic curriculum hierarchy from your indexed
+                  resources.
                 </p>
               </div>
               <button
@@ -2158,7 +2204,9 @@ export function ProjectResourcesPage({
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  High-quota multi-hop academic reasoning. Rapidly analyzes large document corpuses to extract modular syllabi with 500 requests/day.
+                  High-quota multi-hop academic reasoning. Rapidly analyzes
+                  large document corpuses to extract modular syllabi with 500
+                  requests/day.
                 </p>
               </div>
 
@@ -2186,7 +2234,8 @@ export function ProjectResourcesPage({
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Ultra-fast cloud inference with 14,400 free requests per day. Perfect alternative when Google daily rate limits are reached.
+                  Ultra-fast cloud inference with 14,400 free requests per day.
+                  Perfect alternative when Google daily rate limits are reached.
                 </p>
               </div>
 
@@ -2214,7 +2263,9 @@ export function ProjectResourcesPage({
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Runs directly on your computer via local Ollama. Zero external API calls, ideal for classroom and professor hardware demonstrations.
+                  Runs directly on your computer via local Ollama. Zero external
+                  API calls, ideal for classroom and professor hardware
+                  demonstrations.
                 </p>
               </div>
             </div>
@@ -2240,7 +2291,9 @@ export function ProjectResourcesPage({
                 >
                   <Icon name="spark" size={16} />
                   <span>
-                    {isInferringTopics ? 'Extracting Topics...' : 'Start Extraction'}
+                    {isInferringTopics
+                      ? 'Extracting Topics...'
+                      : 'Start Extraction'}
                   </span>
                 </button>
               </div>
@@ -2317,8 +2370,8 @@ export function ProjectResourcesPage({
                     MCQ {activePyqPattern.format_distribution.mcq}%
                   </span>
                   <span className="font-label-sm text-[11px] text-on-surface-variant mt-0.5">
-                    SA {activePyqPattern.format_distribution.short_answer}% · Long{' '}
-                    {activePyqPattern.format_distribution.long_answer}%
+                    SA {activePyqPattern.format_distribution.short_answer}% ·
+                    Long {activePyqPattern.format_distribution.long_answer}%
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col">

@@ -51,7 +51,7 @@ export function ProtectedRoute({ children }: AuthGuardProps) {
       <div className="min-h-screen flex items-center justify-center bg-surface">
         <div className="flex items-center gap-2 text-on-surface-variant font-body-sm">
           <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <span>Verifying academic credentials…</span>
+          <span>Loading workspace…</span>
         </div>
       </div>
     );

@@ -9,14 +9,153 @@ import {
   PortalField,
 } from '../components/ui';
 
+function resolveSafeRedirect(rawRedirect: string | null): string {
+  if (
+    rawRedirect &&
+    rawRedirect.startsWith('/') &&
+    !rawRedirect.startsWith('//')
+  ) {
+    return rawRedirect;
+  }
+  return '/app';
+}
+
+function buildAuthSwitchPath(
+  pathname: '/sign-in' | '/sign-up',
+  rawRedirect: string | null,
+): string {
+  if (!rawRedirect) return pathname;
+  const params = new URLSearchParams({ redirectTo: rawRedirect });
+  return `${pathname}?${params.toString()}`;
+}
+
+function evaluatePassword(password: string) {
+  const hasMinLen = password.length >= 8;
+  const hasMixedCase = /[a-z]/.test(password) && /[A-Z]/.test(password);
+  const hasSymbolOrDigit = /[^A-Za-z0-9]/.test(password) || /\d/.test(password);
+  const strengthScore =
+    password.length === 0
+      ? 0
+      : (hasMinLen ? 2 : 1) +
+        (hasMixedCase ? 1 : 0) +
+        (hasSymbolOrDigit ? 1 : 0);
+  const strengthClass =
+    strengthScore === 0
+      ? ''
+      : strengthScore <= 1
+        ? 'is-weak'
+        : strengthScore <= 3
+          ? 'is-fair'
+          : 'is-strong';
+  const strengthLabel =
+    strengthScore === 0
+      ? ''
+      : strengthScore <= 1
+        ? 'Weak'
+        : strengthScore <= 3
+          ? 'Fair'
+          : 'Strong';
+
+  return {
+    hasMinLen,
+    hasMixedCase,
+    hasSymbolOrDigit,
+    strengthScore,
+    strengthClass,
+    strengthLabel,
+  };
+}
+
+function AuthModeTabs({
+  activeMode,
+  rawRedirect,
+}: {
+  activeMode: 'sign-in' | 'sign-up';
+  rawRedirect: string | null;
+}) {
+  return (
+    <nav aria-label="Authentication mode" className="auth-tabs">
+      {activeMode === 'sign-in' ? (
+        <span aria-current="page" className="is-active">
+          Sign in
+        </span>
+      ) : (
+        <Link to={buildAuthSwitchPath('/sign-in', rawRedirect)}>Sign in</Link>
+      )}
+      {activeMode === 'sign-up' ? (
+        <span aria-current="page" className="is-active">
+          Create account
+        </span>
+      ) : (
+        <Link to={buildAuthSwitchPath('/sign-up', rawRedirect)}>
+          Create account
+        </Link>
+      )}
+    </nav>
+  );
+}
+
+function PasswordStrengthMeter({
+  password,
+  showRules = false,
+}: {
+  password: string;
+  showRules?: boolean;
+}) {
+  const {
+    hasMinLen,
+    hasMixedCase,
+    hasSymbolOrDigit,
+    strengthScore,
+    strengthClass,
+    strengthLabel,
+  } = evaluatePassword(password);
+
+  const rules = [
+    { label: '8+ characters', met: hasMinLen },
+    { label: 'Upper & lowercase', met: hasMixedCase },
+    { label: 'Number or symbol', met: hasSymbolOrDigit },
+  ];
+
+  return (
+    <div className="password-feedback">
+      {password.length > 0 && (
+        <div aria-label="Password strength" className="password-meter">
+          {[1, 2, 3, 4].map((bar) => (
+            <span
+              key={bar}
+              className={strengthScore >= bar ? strengthClass : ''}
+            />
+          ))}
+          <small className={strengthClass}>{strengthLabel}</small>
+        </div>
+      )}
+      {showRules && (
+        <ul aria-label="Password requirements" className="password-rules">
+          {rules.map((rule) => (
+            <li key={rule.label} className={rule.met ? 'is-met' : ''}>
+              <Icon name="check" size={12} />
+              <span>{rule.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function SignInPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') || '/app';
+  const rawRedirect = searchParams.get('redirectTo');
+  const redirectTo = resolveSafeRedirect(rawRedirect);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  const isBusy = isSubmitting || isGoogleLoading;
 
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -41,10 +180,11 @@ export function SignInPage() {
 
   const signInWithGoogle = async () => {
     setError(null);
+    setIsGoogleLoading(true);
     try {
       const { error: oauthError } =
         await getSupabaseClient().auth.signInWithOAuth({
-          options: { redirectTo: `${window.location.origin}/app` },
+          options: { redirectTo: `${window.location.origin}${redirectTo}` },
           provider: 'google',
         });
       if (oauthError) throw oauthError;
@@ -54,6 +194,7 @@ export function SignInPage() {
           ? authError.message
           : 'Unable to start Google sign-in.',
       );
+      setIsGoogleLoading(false);
     }
   };
 
@@ -63,35 +204,32 @@ export function SignInPage() {
         aria-labelledby="sign-in-title"
         className="portal-card sign-in-card"
       >
-        <div className="auth-tabs">
-          <span className="is-active">Sign in</span>
-          <Link to="/sign-up">Create account</Link>
-        </div>
+        <AuthModeTabs activeMode="sign-in" rawRedirect={rawRedirect} />
         <div className="portal-card-heading">
-          <span className="portal-protocol">VERIFIED ACADEMIC ACCESS</span>
           <h1 id="sign-in-title">Welcome back</h1>
-          <p>
-            Sign in to access your questions, study corpus, and validated banks.
-          </p>
+          <p>Sign in to access your study materials and question sets.</p>
         </div>
-        <GoogleButton disabled={isSubmitting} onClick={signInWithGoogle} />
+        <GoogleButton
+          disabled={isBusy}
+          isLoading={isGoogleLoading}
+          onClick={signInWithGoogle}
+        />
         <PortalDivider />
         <form onSubmit={signIn}>
           <PortalField
-            action="SSO Enabled"
-            id="institutional-email"
+            id="sign-in-email"
             inputProps={{
               autoComplete: 'email',
               onChange: (event) => setEmail(event.target.value),
               required: true,
               value: email,
             }}
-            label="Institutional Email"
-            placeholder="m.faculty@oxford.ac.uk"
+            label="Email"
+            placeholder="you@example.com"
             type="email"
           />
           <PortalField
-            action="Forgot password?"
+            action={{ label: 'Forgot password?', to: '/password-recovery' }}
             id="sign-in-password"
             inputProps={{
               autoComplete: 'current-password',
@@ -100,35 +238,25 @@ export function SignInPage() {
               value: password,
             }}
             label="Password"
-            placeholder="••••••••••"
+            placeholder="Enter your password"
             type="password"
           />
-          <label className="portal-check" htmlFor="remember-me">
-            <input id="remember-me" type="checkbox" />
-            Remember me for 30 days
-          </label>
           {error && (
             <p className="portal-error" role="alert">
               {error}
             </p>
           )}
-          <button
-            className="portal-submit"
-            disabled={isSubmitting}
-            type="submit"
-          >
+          <button className="portal-submit" disabled={isBusy} type="submit">
             {isSubmitting ? 'Signing in…' : 'Sign in'}{' '}
-            <Icon name="arrow" size={14} />
+            <Icon name="arrow" size={16} />
           </button>
         </form>
         <p className="portal-switch">
           Don&apos;t have an account?{' '}
-          <Link to="/sign-up">Create an account</Link>
+          <Link to={buildAuthSwitchPath('/sign-up', rawRedirect)}>
+            Create account
+          </Link>
         </p>
-        <p className="portal-local-note">
-          Sign in with local/Ollama Federation
-        </p>
-        <p className="portal-quote">“Grounded knowledge. Better questions.”</p>
       </section>
     </AuthShell>
   );
@@ -136,6 +264,9 @@ export function SignInPage() {
 
 export function CreateAccountPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rawRedirect = searchParams.get('redirectTo');
+  const redirectTo = resolveSafeRedirect(rawRedirect);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -143,6 +274,11 @@ export function CreateAccountPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  const isBusy = isSubmitting || isGoogleLoading;
+  const passwordsMismatch =
+    confirmPassword.length > 0 && password !== confirmPassword;
 
   const createAccount = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -159,13 +295,13 @@ export function CreateAccountPage() {
           email,
           password,
           options: {
-            data: { full_name: fullName },
-            emailRedirectTo: `${window.location.origin}/app`,
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: `${window.location.origin}${redirectTo}`,
           },
         });
       if (signUpError) throw signUpError;
       if (data.session) {
-        navigate('/app');
+        navigate(redirectTo);
       } else {
         setNotice('Check your email to confirm your account, then sign in.');
       }
@@ -182,11 +318,11 @@ export function CreateAccountPage() {
 
   const signUpWithGoogle = async () => {
     setError(null);
-    setIsSubmitting(true);
+    setIsGoogleLoading(true);
     try {
       const { error: oauthError } =
         await getSupabaseClient().auth.signInWithOAuth({
-          options: { redirectTo: `${window.location.origin}/app` },
+          options: { redirectTo: `${window.location.origin}${redirectTo}` },
           provider: 'google',
         });
       if (oauthError) throw oauthError;
@@ -196,35 +332,9 @@ export function CreateAccountPage() {
           ? authError.message
           : 'Unable to start Google sign-up.',
       );
-      setIsSubmitting(false);
+      setIsGoogleLoading(false);
     }
   };
-
-  const hasMinLen = password.length >= 8;
-  const hasMixedCase = /[a-z]/.test(password) && /[A-Z]/.test(password);
-  const hasSymbolOrDigit = /[^A-Za-z0-9]/.test(password) || /\d/.test(password);
-  const strengthScore =
-    password.length === 0
-      ? 0
-      : (hasMinLen ? 2 : 1) +
-        (hasMixedCase ? 1 : 0) +
-        (hasSymbolOrDigit ? 1 : 0);
-  const strengthClass =
-    strengthScore === 0
-      ? ''
-      : strengthScore <= 1
-        ? 'is-weak'
-        : strengthScore <= 3
-          ? 'is-fair'
-          : 'is-strong';
-  const strengthLabel =
-    strengthScore === 0
-      ? 'Enter password'
-      : strengthScore <= 1
-        ? 'Weak'
-        : strengthScore <= 3
-          ? 'Fair'
-          : 'Strong';
 
   return (
     <AuthShell>
@@ -232,21 +342,18 @@ export function CreateAccountPage() {
         aria-labelledby="create-account-title"
         className="portal-card create-account-card"
       >
-        <div className="auth-tabs compact-tabs">
-          <span className="is-active">Create Account</span>
-          <Link to="/sign-in">Sign in</Link>
-        </div>
+        <AuthModeTabs activeMode="sign-up" rawRedirect={rawRedirect} />
         <div className="portal-card-heading">
-          <span className="portal-protocol protocol-teal">
-            INSTITUTIONAL PROTOCOL V1.0.5
-          </span>
           <h1 id="create-account-title">Create your account</h1>
           <p>
-            Transform your academic literature into verified, higher-order
-            questions.
+            Start organizing your sources and generating grounded questions.
           </p>
         </div>
-        <GoogleButton disabled={isSubmitting} onClick={signUpWithGoogle} />
+        <GoogleButton
+          disabled={isBusy}
+          isLoading={isGoogleLoading}
+          onClick={signUpWithGoogle}
+        />
         <PortalDivider />
         <form onSubmit={createAccount}>
           <PortalField
@@ -257,11 +364,10 @@ export function CreateAccountPage() {
               required: true,
               value: fullName,
             }}
-            label="Full Name"
-            placeholder="Dr. Diana Rostova"
+            label="Full name"
+            placeholder="Your full name"
           />
           <PortalField
-            action="Scholar Identity"
             id="create-email"
             inputProps={{
               autoComplete: 'email',
@@ -269,15 +375,11 @@ export function CreateAccountPage() {
               required: true,
               value: email,
             }}
-            label="Institutional / Academic Email"
-            placeholder="d.rostova@oxford.edu"
+            label="Email"
+            placeholder="you@example.com"
             type="email"
           />
-          <p className="portal-hint">
-            Invitation or verified SSO access recommended for verification.
-          </p>
           <PortalField
-            action="Key Strength"
             id="create-password"
             inputProps={{
               autoComplete: 'new-password',
@@ -287,25 +389,11 @@ export function CreateAccountPage() {
               value: password,
             }}
             label="Password"
-            placeholder="••••••••••"
+            placeholder="Create a password"
             type="password"
           />
-          <div aria-label="Password strength" className="password-meter">
-            {[1, 2, 3, 4].map((bar) => (
-              <span
-                key={bar}
-                className={strengthScore >= bar ? strengthClass : ''}
-              />
-            ))}
-            <small className={strengthClass}>{strengthLabel}</small>
-          </div>
-          <div className="password-rules">
-            <span>8+ chars</span>
-            <span>Mixed case</span>
-            <span>1+ symbol</span>
-          </div>
+          <PasswordStrengthMeter password={password} showRules />
           <PortalField
-            action="Re-enter"
             id="confirm-password"
             inputProps={{
               autoComplete: 'new-password',
@@ -314,15 +402,15 @@ export function CreateAccountPage() {
               required: true,
               value: confirmPassword,
             }}
-            label="Confirm Password"
-            placeholder="••••••••••"
+            label="Confirm password"
+            placeholder="Re-enter your password"
             type="password"
           />
-          <label className="portal-consent" htmlFor="research-consent">
-            <input id="research-consent" required type="checkbox" /> GroundQ
-            provides sovereign cognitive control over question generation for
-            educators, researchers, and technical practitioners.
-          </label>
+          {passwordsMismatch && (
+            <p className="portal-field-hint is-error">
+              Passwords do not match yet.
+            </p>
+          )}
           {error && (
             <p className="portal-error" role="alert">
               {error}
@@ -333,21 +421,14 @@ export function CreateAccountPage() {
               {notice}
             </p>
           )}
-          <button
-            className="portal-submit"
-            disabled={isSubmitting}
-            type="submit"
-          >
+          <button className="portal-submit" disabled={isBusy} type="submit">
             {isSubmitting ? 'Creating account…' : 'Create account'}{' '}
-            <Icon name="arrow" size={14} />
+            <Icon name="arrow" size={16} />
           </button>
         </form>
-        <p className="portal-legal">
-          Local-first academic workspace · Grounded in your uploaded study
-          resources.
-        </p>
         <p className="portal-switch">
-          Already have an account? <Link to="/sign-in">Sign in</Link>
+          Already have an account?{' '}
+          <Link to={buildAuthSwitchPath('/sign-in', rawRedirect)}>Sign in</Link>
         </p>
       </section>
     </AuthShell>
@@ -391,19 +472,15 @@ export function PasswordRecoveryPage() {
         aria-labelledby="recovery-title"
         className="portal-card recovery-card"
       >
-        <div className="portal-card-heading recovery-heading">
-          <span className="recovery-mark">▣</span>
-          <span className="portal-protocol">GROUNDQ / AUTH PROTOCOL</span>
-          <span className="portal-protocol">INSTITUTIONAL ACCESS PORTAL</span>
+        <div className="portal-card-heading">
           <h1 id="recovery-title">Reset your password</h1>
           <p>
-            Enter the email address associated with your GroundQ account and we
-            will send you a secure verification link.
+            Enter the email address for your account and we&apos;ll send you a
+            password reset link.
           </p>
         </div>
         <form onSubmit={resetPassword}>
           <PortalField
-            action="Receive validation link"
             id="recovery-email"
             inputProps={{
               autoComplete: 'email',
@@ -411,19 +488,10 @@ export function PasswordRecoveryPage() {
               required: true,
               value: email,
             }}
-            label="Institutional Email Address"
-            placeholder="d.rostova@institution.edu"
+            label="Email"
+            placeholder="you@example.com"
             type="email"
           />
-          <div className="recovery-notice">
-            <span>↗</span>
-            <p>
-              Single-use Token Expires
-              <br />
-              Issued tokens expire after 30 minutes. Multiple consecutive
-              requests will invalidate prior tokens.
-            </p>
-          </div>
           {error && (
             <p className="portal-error" role="alert">
               {error}
@@ -440,12 +508,14 @@ export function PasswordRecoveryPage() {
             type="submit"
           >
             {isSubmitting ? 'Sending…' : 'Send reset link'}{' '}
-            <Icon name="arrow" size={14} />
+            <Icon name="arrow" size={16} />
           </button>
         </form>
-        <Link className="portal-back-link" to="/sign-in">
-          <Icon name="arrow" size={13} /> Back to sign in
-        </Link>
+        <div className="portal-back-wrap">
+          <Link className="portal-back-link" to="/sign-in">
+            <Icon name="arrow" size={14} /> Back to sign in
+          </Link>
+        </div>
       </section>
     </AuthShell>
   );
@@ -457,6 +527,9 @@ export function UpdatePasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const passwordsMismatch =
+    confirmPassword.length > 0 && password !== confirmPassword;
 
   const updatePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -491,10 +564,9 @@ export function UpdatePasswordPage() {
         aria-labelledby="update-password-title"
         className="portal-card recovery-card"
       >
-        <div className="portal-card-heading recovery-heading">
-          <span className="portal-protocol">GROUNDQ / AUTH PROTOCOL</span>
+        <div className="portal-card-heading">
           <h1 id="update-password-title">Choose a new password</h1>
-          <p>Set a new password for your GroundQ account.</p>
+          <p>Enter a new password for your GroundQ account.</p>
         </div>
         <form onSubmit={updatePassword}>
           <PortalField
@@ -507,9 +579,10 @@ export function UpdatePasswordPage() {
               value: password,
             }}
             label="New password"
-            placeholder="••••••••••"
+            placeholder="Enter a new password"
             type="password"
           />
+          <PasswordStrengthMeter password={password} />
           <PortalField
             id="confirm-new-password"
             inputProps={{
@@ -520,9 +593,14 @@ export function UpdatePasswordPage() {
               value: confirmPassword,
             }}
             label="Confirm new password"
-            placeholder="••••••••••"
+            placeholder="Re-enter your new password"
             type="password"
           />
+          {passwordsMismatch && (
+            <p className="portal-field-hint is-error">
+              Passwords do not match yet.
+            </p>
+          )}
           {error && (
             <p className="portal-error" role="alert">
               {error}
@@ -534,12 +612,14 @@ export function UpdatePasswordPage() {
             type="submit"
           >
             {isSubmitting ? 'Updating…' : 'Update password'}{' '}
-            <Icon name="arrow" size={14} />
+            <Icon name="arrow" size={16} />
           </button>
         </form>
-        <Link className="portal-back-link" to="/sign-in">
-          <Icon name="arrow" size={13} /> Back to sign in
-        </Link>
+        <div className="portal-back-wrap">
+          <Link className="portal-back-link" to="/sign-in">
+            <Icon name="arrow" size={14} /> Back to sign in
+          </Link>
+        </div>
       </section>
     </AuthShell>
   );

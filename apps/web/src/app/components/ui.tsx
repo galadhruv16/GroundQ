@@ -21,6 +21,8 @@ export type IconName =
   | 'delete'
   | 'download'
   | 'edit'
+  | 'eye'
+  | 'eyeOff'
   | 'file'
   | 'flag'
   | 'folder'
@@ -152,6 +154,20 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
       </>
     ),
+    eye: (
+      <>
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </>
+    ),
+    eyeOff: (
+      <>
+        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+        <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+        <line x1="2" x2="22" y1="2" y2="22" />
+      </>
+    ),
     file: (
       <>
         <path d="M6 3h8l4 4v14H6z" />
@@ -214,9 +230,7 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <path d="M14 2v6h6M10 12h4M10 16h4" />
       </>
     ),
-    play: (
-      <polygon points="5 3 19 12 5 21 5 3" />
-    ),
+    play: <polygon points="5 3 19 12 5 21 5 3" />,
     print: (
       <>
         <polyline points="6 9 6 2 18 2 18 9" />
@@ -421,7 +435,10 @@ export function SiteHeader() {
               <Link className="header-signin" to="/sign-in">
                 Sign in
               </Link>
-              <Link className="button button-primary button-small" to="/sign-in">
+              <Link
+                className="button button-primary button-small"
+                to="/sign-in"
+              >
                 Get started <Icon name="arrowUpRight" size={15} />
               </Link>
             </>
@@ -452,17 +469,17 @@ export function SectionEyebrow({ children }: { children: React.ReactNode }) {
 export function PortalHeader() {
   return (
     <header className="portal-header">
-      <div className="portal-brand-lockup">
+      <div className="shell portal-header-inner">
         <Logo />
+        <nav aria-label="Primary navigation" className="portal-nav">
+          <Link to="/#product">Product</Link>
+          <Link to="/#workflow">How it works</Link>
+          <Link to="/#features">Features</Link>
+        </nav>
+        <Link className="header-signin" to="/">
+          Back to home
+        </Link>
       </div>
-      <nav aria-label="Research portal navigation" className="portal-nav">
-        <Link to="/">Overview</Link>
-        <Link to="/#workflow">Documentation</Link>
-        <Link to="/">Return to Home</Link>
-      </nav>
-      <span aria-hidden="true" className="portal-account-mark">
-        <span />
-      </span>
     </header>
   );
 }
@@ -470,16 +487,13 @@ export function PortalHeader() {
 export function PortalFooter() {
   return (
     <footer className="portal-footer">
-      <span>
-        © 2026 GroundQ Academic Systems. Precision Grounded Reasoning.
-      </span>
-      <span className="portal-status">
-        ◉ SOURCE 100% Academic Grounding Verified
-      </span>
-      <div>
-        <Link to="/#features">Features</Link>
-        <Link to="/#validation">Validation</Link>
-        <Link to="/#workflow">Workflow</Link>
+      <div className="shell portal-footer-inner">
+        <span>© 2026 GroundQ. Built for better questions.</span>
+        <div>
+          <Link to="/#product">Product</Link>
+          <Link to="/#workflow">How it works</Link>
+          <Link to="/#features">Features</Link>
+        </div>
       </div>
     </footer>
   );
@@ -487,20 +501,45 @@ export function PortalFooter() {
 
 export function GoogleButton({
   disabled = false,
+  isLoading = false,
   onClick,
 }: {
   disabled?: boolean;
+  isLoading?: boolean;
   onClick?: () => void;
 }) {
   return (
     <button
       className="portal-google"
-      disabled={disabled}
+      disabled={disabled || isLoading}
       onClick={onClick}
       type="button"
     >
-      <span className="google-symbol">G</span>
-      Continue with Google Workspace
+      <svg
+        aria-hidden="true"
+        className="google-icon"
+        height="18"
+        viewBox="0 0 24 24"
+        width="18"
+      >
+        <path
+          d="M21.8 12.23c0-.68-.06-1.36-.18-2.02H12v3.83h5.5a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.45Z"
+          fill="#4285F4"
+        />
+        <path
+          d="M12 22c2.76 0 5.08-.91 6.77-2.47l-3.3-2.56c-.91.61-2.08.97-3.47.97-2.66 0-4.92-1.8-5.72-4.22H2.87v2.64A10.22 10.22 0 0 0 12 22Z"
+          fill="#34A853"
+        />
+        <path
+          d="M6.28 13.72a6.12 6.12 0 0 1 0-3.9V7.18H2.87a10.23 10.23 0 0 0 0 9.18l3.41-2.64Z"
+          fill="#FBBC05"
+        />
+        <path
+          d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.75 2 12 2a10.22 10.22 0 0 0-9.13 5.18l3.41 2.64C7.08 7.86 9.34 6.06 12 6.06Z"
+          fill="#EA4335"
+        />
+      </svg>
+      {isLoading ? 'Redirecting to Google…' : 'Continue with Google'}
     </button>
   );
 }
@@ -509,7 +548,7 @@ export function PortalDivider() {
   return (
     <div className="portal-divider">
       <span />
-      OR CONTINUE WITH EMAIL
+      or continue with email
       <span />
     </div>
   );
@@ -523,7 +562,7 @@ export function PortalField({
   type = 'text',
   inputProps,
 }: {
-  action?: string;
+  action?: { label: string; to: string };
   id: string;
   label: string;
   placeholder: string;
@@ -534,33 +573,37 @@ export function PortalField({
   const inputType = type === 'password' && isPasswordVisible ? 'text' : type;
 
   return (
-    <label className="portal-field" htmlFor={id}>
-      <span>
-        {label}
-        {action &&
-          (action === 'Forgot password?' ? (
-            <Link to="/password-recovery">{action}</Link>
-          ) : (
-            <span className="portal-field-badge">{action}</span>
-          ))}
-      </span>
-      <input
-        id={id}
-        placeholder={placeholder}
-        type={inputType}
-        {...inputProps}
-      />
-      {type === 'password' && (
-        <button
-          aria-label={isPasswordVisible ? 'Hide password' : 'Show password'}
-          className="field-eye"
-          onClick={() => setIsPasswordVisible((visible) => !visible)}
-          type="button"
-        >
-          {isPasswordVisible ? '◉' : '○'}
-        </button>
-      )}
-    </label>
+    <div className="portal-field">
+      <div className="portal-field-head">
+        <label className="portal-field-label" htmlFor={id}>
+          {label}
+        </label>
+        {action && (
+          <Link className="portal-field-action" to={action.to}>
+            {action.label}
+          </Link>
+        )}
+      </div>
+      <div className="portal-input-wrap">
+        <input
+          className={type === 'password' ? 'has-toggle' : undefined}
+          id={id}
+          placeholder={placeholder}
+          type={inputType}
+          {...inputProps}
+        />
+        {type === 'password' && (
+          <button
+            aria-label={isPasswordVisible ? 'Hide password' : 'Show password'}
+            className="field-eye"
+            onClick={() => setIsPasswordVisible((visible) => !visible)}
+            type="button"
+          >
+            <Icon name={isPasswordVisible ? 'eyeOff' : 'eye'} size={17} />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
