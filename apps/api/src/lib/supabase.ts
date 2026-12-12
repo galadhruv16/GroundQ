@@ -9,7 +9,9 @@ const getSupabaseConfig = () => {
   return { anonKey: env.SUPABASE_ANON_KEY, url: env.SUPABASE_URL };
 };
 
-export const createSupabaseUserClient = (accessToken: string): SupabaseClient => {
+export const createSupabaseUserClient = (
+  accessToken: string,
+): SupabaseClient => {
   const { anonKey, url } = getSupabaseConfig();
 
   return createClient(url, anonKey, {
@@ -28,10 +30,13 @@ export const createSupabaseUserClient = (accessToken: string): SupabaseClient =>
  */
 export const createSupabaseAdminClient = (): SupabaseClient => {
   if (!env.SUPABASE_URL) {
-    throw new Error('SUPABASE_URL is not configured for backend service-role operations.');
+    throw new Error(
+      'SUPABASE_URL is not configured for backend service-role operations.',
+    );
   }
 
-  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
+  const serviceRoleKey =
+    env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
   if (!serviceRoleKey) {
     throw new Error(
       'SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY is not configured on the server. Background operations require a backend service-role key for persistence.',

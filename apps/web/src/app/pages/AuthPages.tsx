@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuthSession } from '../../hooks/useAuthSession';
 import { getSupabaseClient } from '../../lib/supabase';
+import { generationManager } from '../services/generation-manager';
+import { clearAllSessionCaches } from '../services/session-store';
 import {
   AuthShell,
   GoogleButton,
@@ -200,10 +203,7 @@ export function SignInPage() {
 
   return (
     <AuthShell>
-      <section
-        aria-labelledby="sign-in-title"
-        className="portal-card sign-in-card"
-      >
+      <section aria-labelledby="sign-in-title" className="portal-card">
         <AuthModeTabs activeMode="sign-in" rawRedirect={rawRedirect} />
         <div className="portal-card-heading">
           <h1 id="sign-in-title">Welcome back</h1>
@@ -338,10 +338,7 @@ export function CreateAccountPage() {
 
   return (
     <AuthShell>
-      <section
-        aria-labelledby="create-account-title"
-        className="portal-card create-account-card"
-      >
+      <section aria-labelledby="create-account-title" className="portal-card">
         <AuthModeTabs activeMode="sign-up" rawRedirect={rawRedirect} />
         <div className="portal-card-heading">
           <h1 id="create-account-title">Create your account</h1>
@@ -468,10 +465,7 @@ export function PasswordRecoveryPage() {
 
   return (
     <AuthShell>
-      <section
-        aria-labelledby="recovery-title"
-        className="portal-card recovery-card"
-      >
+      <section aria-labelledby="recovery-title" className="portal-card">
         <div className="portal-card-heading">
           <h1 id="recovery-title">Reset your password</h1>
           <p>
@@ -523,6 +517,7 @@ export function PasswordRecoveryPage() {
 
 export function UpdatePasswordPage() {
   const navigate = useNavigate();
+  const { isAuthenticated, isLoading } = useAuthSession();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -534,6 +529,12 @@ export function UpdatePasswordPage() {
   const updatePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    if (!isLoading && !isAuthenticated) {
+      setError(
+        'Your password recovery link is missing or expired. Request a new reset link.',
+      );
+      return;
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
@@ -545,6 +546,8 @@ export function UpdatePasswordPage() {
         password,
       });
       if (updateError) throw updateError;
+      clearAllSessionCaches();
+      generationManager.clearAll();
       await getSupabaseClient().auth.signOut();
       navigate('/sign-in', { replace: true });
     } catch (authError) {
@@ -560,14 +563,17 @@ export function UpdatePasswordPage() {
 
   return (
     <AuthShell>
-      <section
-        aria-labelledby="update-password-title"
-        className="portal-card recovery-card"
-      >
+      <section aria-labelledby="update-password-title" className="portal-card">
         <div className="portal-card-heading">
           <h1 id="update-password-title">Choose a new password</h1>
           <p>Enter a new password for your GroundQ account.</p>
         </div>
+        {!isLoading && !isAuthenticated && (
+          <p className="portal-notice" role="status">
+            Open this page from your password reset email link to authorize a
+            password change.
+          </p>
+        )}
         <form onSubmit={updatePassword}>
           <PortalField
             id="new-password"

@@ -6,20 +6,25 @@ import {
 } from 'express';
 import { createProjectSchema, updateProjectSchema } from '@groundq/contracts';
 import { z } from 'zod';
+import {
+  decodeCursor,
+  encodeCursor,
+  ensureProjectAccess,
+  getAuthContext,
+  parseUuid,
+  sendNotFound,
+  sendValidationError,
+} from '../lib/route-helpers.js';
 import { createSupabaseUserClient } from '../lib/supabase.js';
-import { resourcesRouter } from './resources.js';
-import { topicsRouter } from './topics.js';
-import { presetsRouter } from './presets.js';
+import { requireAuth } from '../middleware/require-auth.js';
+import { listProjectPyqPatterns } from '../services/pyq-analyzer.js';
 import { blueprintsRouter } from './blueprints.js';
 import { generationRunsRouter } from './generation-runs.js';
+import { presetsRouter } from './presets.js';
 import { questionsRouter } from './questions.js';
-import {
-  requireAuth,
-  type AuthenticatedRequest,
-} from '../middleware/require-auth.js';
-import { listProjectPyqPatterns } from '../services/pyq-analyzer.js';
+import { resourcesRouter } from './resources.js';
+import { topicsRouter } from './topics.js';
 
-const projectIdSchema = z.string().uuid();
 const projectListQuerySchema = z.object({
   cursor: z.string().optional(),
   include_archived: z.enum(['true', 'false']).default('false'),
@@ -29,39 +34,22 @@ const projectListQuerySchema = z.object({
 const projectFields =
   'id, name, description, created_at, updated_at, archived_at';
 
-const encodeCursor = (createdAt: string, id: string) =>
-  Buffer.from(JSON.stringify({ created_at: createdAt, id })).toString(
-    'base64url',
-  );
-
-const decodeCursor = (cursor: string) => {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString());
-    return z
-      .object({ created_at: z.string().datetime(), id: projectIdSchema })
-      .parse(parsed);
-  } catch {
-    return null;
-  }
-};
-
 export const projectsRouter = Router();
 
 projectsRouter.use(requireAuth);
 
 projectsRouter.get('/', async (request, response, next) => {
   try {
-    const authenticatedRequest = request as unknown as AuthenticatedRequest;
+    const { accessToken } = getAuthContext(request);
     const parsedQuery = projectListQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
-      return response.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Project list parameters are invalid.',
-          details: parsedQuery.error.flatten(),
-        },
-      });
+      return sendValidationError(
+        response,
+        'Project list parameters are invalid.',
+        parsedQuery.error.flatten(),
+      );
     }
+
     const {
       cursor,
       include_archived: includeArchived,
@@ -69,16 +57,10 @@ projectsRouter.get('/', async (request, response, next) => {
     } = parsedQuery.data;
     const decodedCursor = cursor ? decodeCursor(cursor) : null;
     if (cursor && !decodedCursor) {
-      return response.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Project cursor is invalid.',
-          details: {},
-        },
-      });
+      return sendValidationError(response, 'Project cursor is invalid.');
     }
 
-    const client = createSupabaseUserClient(authenticatedRequest.accessToken);
+    const client = createSupabaseUserClient(accessToken);
     let query = client
       .from('projects')
       .select(projectFields)
@@ -96,10 +78,7 @@ projectsRouter.get('/', async (request, response, next) => {
     }
 
     const { data, error } = await query;
-
-    if (error) {
-      throw error;
-    }
+    if (error) throw error;
 
     const projects = data ?? [];
     const hasMore = projects.length > limit;
@@ -122,25 +101,17 @@ projectsRouter.get('/', async (request, response, next) => {
 });
 
 projectsRouter.get('/:projectId', async (request, response, next) => {
-  const parsedProjectId = projectIdSchema.safeParse(request.params.projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Project id is invalid.',
-        details: {},
-      },
-    });
+  const projectId = parseUuid(request.params.projectId);
+  if (!projectId) {
+    return sendValidationError(response, 'Project id is invalid.');
   }
 
   try {
-    const authenticatedRequest = request as unknown as AuthenticatedRequest;
-    const { data, error } = await createSupabaseUserClient(
-      authenticatedRequest.accessToken,
-    )
+    const { accessToken } = getAuthContext(request);
+    const { data, error } = await createSupabaseUserClient(accessToken)
       .from('projects')
       .select(projectFields)
-      .eq('id', parsedProjectId.data)
+      .eq('id', projectId)
       .single();
 
     if (error) throw error;
@@ -152,30 +123,24 @@ projectsRouter.get('/:projectId', async (request, response, next) => {
 
 projectsRouter.post('/', async (request, response, next) => {
   const parsed = createProjectSchema.safeParse(request.body);
-
   if (!parsed.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Project details are invalid.',
-        details: parsed.error.flatten(),
-      },
-    });
+    return sendValidationError(
+      response,
+      'Project details are invalid.',
+      parsed.error.flatten(),
+    );
   }
 
   try {
-    const authenticatedRequest = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authenticatedRequest.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
     const { data, error } = await client
       .from('projects')
-      .insert({ ...parsed.data, owner_id: authenticatedRequest.authUser.id })
+      .insert({ ...parsed.data, owner_id: authUser.id })
       .select(projectFields)
       .single();
 
-    if (error) {
-      throw error;
-    }
-
+    if (error) throw error;
     return response.status(201).json({ data });
   } catch (error) {
     return next(error);
@@ -183,71 +148,48 @@ projectsRouter.post('/', async (request, response, next) => {
 });
 
 projectsRouter.patch('/:projectId', async (request, response, next) => {
-  const parsedProjectId = projectIdSchema.safeParse(request.params.projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Project id is invalid.',
-        details: {},
-      },
-    });
+  const projectId = parseUuid(request.params.projectId);
+  if (!projectId) {
+    return sendValidationError(response, 'Project id is invalid.');
   }
 
   const parsed = updateProjectSchema.safeParse(request.body);
   if (!parsed.success || !Object.keys(parsed.data).length) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Project update details are invalid.',
-        details: !parsed.success ? parsed.error.flatten() : {},
-      },
-    });
+    return sendValidationError(
+      response,
+      'Project update details are invalid.',
+      !parsed.success ? parsed.error.flatten() : {},
+    );
   }
 
   if (parsed.data.name !== undefined) {
     const trimmed = parsed.data.name.trim();
     if (!trimmed || trimmed.length > 120) {
-      return response.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Project name must be between 1 and 120 characters.',
-          details: {},
-        },
-      });
+      return sendValidationError(
+        response,
+        'Project name must be between 1 and 120 characters.',
+      );
     }
   }
 
   try {
-    const authenticatedRequest = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authenticatedRequest.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
 
     const { data: existing, error: fetchError } = await client
       .from('projects')
       .select('id, owner_id, archived_at')
-      .eq('id', parsedProjectId.data)
+      .eq('id', projectId)
       .maybeSingle();
 
     if (fetchError) throw fetchError;
 
-    if (!existing || existing.owner_id !== authenticatedRequest.authUser.id) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Project not found.',
-          details: {},
-        },
-      });
+    if (!existing || existing.owner_id !== authUser.id) {
+      return sendNotFound(response, 'Project not found.');
     }
 
     if (existing.archived_at) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Archived projects cannot be modified.',
-          details: {},
-        },
-      });
+      return sendNotFound(response, 'Archived projects cannot be modified.');
     }
 
     const updatePayload: { description?: string; name?: string } = {};
@@ -261,8 +203,8 @@ projectsRouter.patch('/:projectId', async (request, response, next) => {
     const { data, error } = await client
       .from('projects')
       .update(updatePayload)
-      .eq('id', parsedProjectId.data)
-      .eq('owner_id', authenticatedRequest.authUser.id)
+      .eq('id', projectId)
+      .eq('owner_id', authUser.id)
       .is('archived_at', null)
       .select(projectFields)
       .single();
@@ -279,54 +221,36 @@ const archiveProjectHandler = async (
   response: Response,
   next: NextFunction,
 ) => {
-  const parsedProjectId = projectIdSchema.safeParse(request.params.projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Project id is invalid.',
-        details: {},
-      },
-    });
+  const projectId = parseUuid(request.params.projectId);
+  if (!projectId) {
+    return sendValidationError(response, 'Project id is invalid.');
   }
 
   try {
-    const authenticatedRequest = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authenticatedRequest.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
 
     const { data: existing, error: fetchError } = await client
       .from('projects')
       .select('id, owner_id, archived_at')
-      .eq('id', parsedProjectId.data)
+      .eq('id', projectId)
       .maybeSingle();
 
     if (fetchError) throw fetchError;
 
-    if (!existing || existing.owner_id !== authenticatedRequest.authUser.id) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Project not found.',
-          details: {},
-        },
-      });
+    if (!existing || existing.owner_id !== authUser.id) {
+      return sendNotFound(response, 'Project not found.');
     }
 
     if (existing.archived_at) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Project is already archived.',
-          details: {},
-        },
-      });
+      return sendNotFound(response, 'Project is already archived.');
     }
 
     const { data, error } = await client
       .from('projects')
       .update({ archived_at: new Date().toISOString() })
-      .eq('id', parsedProjectId.data)
-      .eq('owner_id', authenticatedRequest.authUser.id)
+      .eq('id', projectId)
+      .eq('owner_id', authUser.id)
       .is('archived_at', null)
       .select(projectFields)
       .single();
@@ -344,24 +268,21 @@ projectsRouter.delete('/:projectId', archiveProjectHandler);
 projectsRouter.get(
   '/:projectId/pyq-patterns',
   async (request, response, next) => {
-    const parsedProjectId = projectIdSchema.safeParse(request.params.projectId);
-    if (!parsedProjectId.success) {
-      return response.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Project id is invalid.',
-          details: {},
-        },
-      });
+    const projectId = parseUuid(request.params.projectId);
+    if (!projectId) {
+      return sendValidationError(response, 'Project id is invalid.');
     }
 
     try {
-      const authenticatedRequest = request as unknown as AuthenticatedRequest;
-      const client = createSupabaseUserClient(authenticatedRequest.accessToken);
-      const patterns = await listProjectPyqPatterns(
-        client,
-        parsedProjectId.data,
-      );
+      const { accessToken, authUser } = getAuthContext(request);
+      const client = createSupabaseUserClient(accessToken);
+
+      const project = await ensureProjectAccess(client, projectId, authUser.id);
+      if (!project) {
+        return sendNotFound(response, 'Project not found or archived.');
+      }
+
+      const patterns = await listProjectPyqPatterns(client, projectId);
       return response.json({ data: patterns });
     } catch (error) {
       return next(error);

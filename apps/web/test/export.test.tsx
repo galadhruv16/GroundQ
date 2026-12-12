@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ProjectExportStudioPage } from '../src/app/pages/ProjectExportStudioPage';
-import { demoQuestions } from '../src/app/pages/ProjectQuestionsPage';
+import { demoQuestions } from './fixtures/questions';
 
 function renderExportPage(
   initialQuestions = demoQuestions,
@@ -43,9 +43,7 @@ describe('ProjectExportStudioPage', () => {
     expect(screen.getByText('01')).toBeInTheDocument();
     expect(screen.getByText('Resources')).toBeInTheDocument();
     expect(screen.getByText('04')).toBeInTheDocument();
-    expect(
-      screen.getAllByText('Question Bank').length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('Question Bank').length).toBeGreaterThan(0);
     expect(screen.getByText('05')).toBeInTheDocument();
   });
 
@@ -80,7 +78,9 @@ describe('ProjectExportStudioPage', () => {
     renderExportPage();
 
     // Question #04 is accepted and included on the paper by default
-    const q4Input = screen.getByLabelText(/Marks for question 4/i) as HTMLInputElement;
+    const q4Input = screen.getByLabelText(
+      /Marks for question 4/i,
+    ) as HTMLInputElement;
     expect(q4Input).toBeInTheDocument();
 
     // Update marks for question 4 to 15
@@ -95,9 +95,7 @@ describe('ProjectExportStudioPage', () => {
     renderExportPage();
 
     // Initially in Student Question Paper mode
-    expect(
-      screen.getByText('Instructions to Candidates'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Instructions to Candidates')).toBeInTheDocument();
     expect(
       screen.queryByText(/Confidential — Instructor Answer Key/i),
     ).not.toBeInTheDocument();
@@ -110,7 +108,9 @@ describe('ProjectExportStudioPage', () => {
 
     // Should display confidential banner and solutions
     expect(
-      screen.getByText(/Confidential — Instructor Answer Key & Provenance Ledger/i),
+      screen.getByText(
+        /Confidential — Instructor Answer Key & Provenance Ledger/i,
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/GroundQ Syllabus Anchors & Grading Solutions/i),

@@ -1,5 +1,27 @@
 import zlib from 'node:zlib';
-import type { ExtractedPage } from './resource-processor.js';
+import type { ExtractedPage } from './ingestion/chunker.js';
+
+const MAX_XML_ENTRY_BYTES = 50 * 1024 * 1024; // 50 MB cap against ZIP bombs
+
+/**
+ * Decodes standard XML character entities and numeric character references.
+ */
+export function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_match, dec: string) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
 
 /**
  * Parses a ZIP buffer (PPTX/DOCX) using standard Central Directory parsing with node:zlib.
@@ -20,7 +42,9 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
   }
 
   if (eocdOffset === -1) {
-    throw new Error('Invalid archive: End of Central Directory (EOCD) record not found.');
+    throw new Error(
+      'Invalid archive: End of Central Directory (EOCD) record not found.',
+    );
   }
 
   const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
@@ -35,30 +59,46 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
 
     const compressionMethod = buffer.readUInt16LE(currentOffset + 10);
     const compressedSize = buffer.readUInt32LE(currentOffset + 20);
+    const uncompressedSize = buffer.readUInt32LE(currentOffset + 24);
     const filenameLen = buffer.readUInt16LE(currentOffset + 28);
     const extraLen = buffer.readUInt16LE(currentOffset + 30);
     const commentLen = buffer.readUInt16LE(currentOffset + 32);
     const localHeaderOffset = buffer.readUInt32LE(currentOffset + 42);
 
-    const filename = buffer.toString('utf-8', currentOffset + 46, currentOffset + 46 + filenameLen);
+    const filename = buffer.toString(
+      'utf-8',
+      currentOffset + 46,
+      currentOffset + 46 + filenameLen,
+    );
 
-    // Read local header to get exact data offset
-    if (localHeaderOffset + 30 <= buffer.length) {
+    if (
+      uncompressedSize <= MAX_XML_ENTRY_BYTES &&
+      localHeaderOffset + 30 <= buffer.length
+    ) {
       const localSig = buffer.readUInt32LE(localHeaderOffset);
       if (localSig === 0x04034b50) {
         const localFilenameLen = buffer.readUInt16LE(localHeaderOffset + 26);
         const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
-        const dataOffset = localHeaderOffset + 30 + localFilenameLen + localExtraLen;
+        const dataOffset =
+          localHeaderOffset + 30 + localFilenameLen + localExtraLen;
 
         if (dataOffset + compressedSize <= buffer.length) {
-          const compressedData = buffer.subarray(dataOffset, dataOffset + compressedSize);
+          const compressedData = buffer.subarray(
+            dataOffset,
+            dataOffset + compressedSize,
+          );
           let decompressed: Buffer;
 
           if (compressionMethod === 0) {
-            decompressed = compressedData;
+            decompressed =
+              compressedData.length <= MAX_XML_ENTRY_BYTES
+                ? compressedData
+                : Buffer.alloc(0);
           } else if (compressionMethod === 8) {
             try {
-              decompressed = zlib.inflateRawSync(compressedData);
+              decompressed = zlib.inflateRawSync(compressedData, {
+                maxOutputLength: MAX_XML_ENTRY_BYTES,
+              });
             } catch {
               decompressed = Buffer.alloc(0);
             }
@@ -78,7 +118,7 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
 }
 
 /**
- * Extracts clean text from an XML string containing <a:t> or <w:t> tags.
+ * Extracts clean, entity-decoded text from an XML string containing <a:t> or <w:t> tags.
  */
 function extractXmlText(xml: string, tag: 'a:t' | 'w:t'): string {
   const regex = new RegExp(`<${tag}(?:[^>]*)>([^<]*)<\\/${tag}>`, 'gi');
@@ -87,11 +127,14 @@ function extractXmlText(xml: string, tag: 'a:t' | 'w:t'): string {
 
   while ((match = regex.exec(xml)) !== null) {
     if (match[1]) {
-      matches.push(match[1]);
+      matches.push(decodeXmlEntities(match[1]));
     }
   }
 
-  return matches.join(' ').replace(/\s{2,}/g, ' ').trim();
+  return matches
+    .join(' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 /**
@@ -136,17 +179,22 @@ export function extractPagesFromPptx(buffer: Buffer): {
       ? extractXmlText(notesBuffer.toString('utf-8'), 'a:t')
       : '';
 
-    let combinedText = `[Slide ${slideNumber}] ${slideText}`.trim();
-    if (notesText && notesText.length > 0) {
+    // Skip blank slides containing neither slide text nor speaker notes
+    if (!slideText && !notesText) {
+      continue;
+    }
+
+    let combinedText = slideText
+      ? `[Slide ${slideNumber}] ${slideText}`
+      : `[Slide ${slideNumber}]`;
+    if (notesText) {
       combinedText += `\n[Speaker Notes]: ${notesText}`;
     }
 
-    if (combinedText.length > 0) {
-      pages.push({
-        pageNumber: slideNumber,
-        text: combinedText,
-      });
-    }
+    pages.push({
+      pageNumber: slideNumber,
+      text: combinedText.trim(),
+    });
   }
 
   return {

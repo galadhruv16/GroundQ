@@ -7,6 +7,8 @@ const FALLBACK_MODELS = [
   'qwen-2.5-32b',
 ];
 
+const RETRYABLE_STATUSES = new Set([404, 429, 503]);
+
 export class GroqProvider implements AIProvider {
   readonly name = 'groq' as const;
 
@@ -43,22 +45,31 @@ export class GroqProvider implements AIProvider {
       );
 
       try {
-        const messages: Array<{ content: string; role: 'system' | 'user' }> = [];
+        const messages: Array<{ content: string; role: 'system' | 'user' }> =
+          [];
         if (options.system) {
           messages.push({ content: options.system, role: 'system' });
         }
         messages.push({ content: options.prompt, role: 'user' });
 
+        const bodyPayload: Record<string, unknown> = {
+          messages,
+          model,
+          response_format:
+            options.format === 'json' ? { type: 'json_object' } : undefined,
+          temperature: options.temperature ?? 0.2,
+        };
+        if (typeof options.maxTokens === 'number') {
+          bodyPayload.max_tokens = options.maxTokens;
+        }
+        if (typeof options.seed === 'number') {
+          bodyPayload.seed = options.seed;
+        }
+
         const response = await fetch(
           'https://api.groq.com/openai/v1/chat/completions',
           {
-            body: JSON.stringify({
-              messages,
-              model,
-              response_format:
-                options.format === 'json' ? { type: 'json_object' } : undefined,
-              temperature: options.temperature ?? 0.2,
-            }),
+            body: JSON.stringify(bodyPayload),
             headers: {
               Authorization: `Bearer ${this.apiKey}`,
               'Content-Type': 'application/json',
@@ -68,7 +79,7 @@ export class GroqProvider implements AIProvider {
           },
         );
 
-        if (response.status === 429 || response.status === 503) {
+        if (RETRYABLE_STATUSES.has(response.status)) {
           const errBody = await response.text().catch(() => '');
           console.warn(
             `[GroqProvider] Model ${model} returned HTTP ${response.status}. Retrying fallback... Details: ${errBody.slice(0, 150)}`,
@@ -101,10 +112,8 @@ export class GroqProvider implements AIProvider {
 
         return generatedText;
       } catch (err: unknown) {
-        lastError = err instanceof Error ? err : new Error(String(err));
-        if (candidateModels.indexOf(model) === candidateModels.length - 1) {
-          throw lastError;
-        }
+        // Never retry non-retryable HTTP errors (400/401/403) or timeouts across all fallback models
+        throw err instanceof Error ? err : new Error(String(err));
       } finally {
         clearTimeout(timeout);
       }

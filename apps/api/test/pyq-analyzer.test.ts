@@ -105,7 +105,9 @@ Answer both questions. Each question carries 20 marks.
     const retrieved = getCachedPyqPattern(id);
     expect(retrieved).toBeDefined();
     expect(retrieved?.resource_name).toBe('Cached_Exam.pdf');
-    expect(retrieved?.total_detected_questions).toBe(pattern.total_detected_questions);
+    expect(retrieved?.total_detected_questions).toBe(
+      pattern.total_detected_questions,
+    );
 
     clearPyqPatternCache();
     expect(getCachedPyqPattern(id)).toBeUndefined();

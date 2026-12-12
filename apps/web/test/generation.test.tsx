@@ -152,7 +152,9 @@ describe('ProjectGenerationPage', () => {
   it('prompts user to upload a PYQ when PYQ Blueprint Synthesis is selected without analyzed PYQs', () => {
     renderGenerationPage();
 
-    const pyqCard = screen.getByText('PYQ Blueprint Synthesis').closest('button');
+    const pyqCard = screen
+      .getByText('PYQ Blueprint Synthesis')
+      .closest('button');
     expect(pyqCard).toBeInTheDocument();
 
     if (pyqCard) {
@@ -160,7 +162,9 @@ describe('ProjectGenerationPage', () => {
     }
 
     expect(
-      screen.getByText(/No analyzed PYQ paper found\. Upload a Past Year Question Paper \(PYQ\) in Resources first\./i),
+      screen.getByText(
+        /No analyzed PYQ paper found\. Upload a Past Year Question Paper \(PYQ\) in Resources first\./i,
+      ),
     ).toBeInTheDocument();
   });
 
@@ -221,26 +225,40 @@ describe('ProjectGenerationPage', () => {
   it('provides interactive Format Distribution sliders and 100% presets', () => {
     renderGenerationPage();
 
-    expect(screen.getByRole('button', { name: '100% MCQ' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '100% Short Answer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '100% Long Scenario' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /50\/50 MCQ & Short/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '100% MCQ' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '100% Short Answer' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '100% Long Scenario' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /50\/50 MCQ & Short/i }),
+    ).toBeInTheDocument();
 
     // Click 100% MCQ
     fireEvent.click(screen.getByRole('button', { name: '100% MCQ' }));
-    expect(screen.getAllByText('Multiple Choice (MCQ)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Multiple Choice (MCQ)').length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('renders clickable style constraints with toggle behavior', () => {
     renderGenerationPage();
 
     // Scenario-Based button
-    const scenarioBtn = screen.getByTitle('Realistic application scenario or hypothetical state');
+    const scenarioBtn = screen.getByTitle(
+      'Realistic application scenario or hypothetical state',
+    );
     expect(scenarioBtn).toBeInTheDocument();
     expect(scenarioBtn.textContent).toContain('Scenario-Based');
 
     // Comparative Case toggle button
-    const comparativeBtn = screen.getByTitle('Explicit contrast and trade-off comparison between options');
+    const comparativeBtn = screen.getByTitle(
+      'Explicit contrast and trade-off comparison between options',
+    );
     expect(comparativeBtn).toBeInTheDocument();
     expect(comparativeBtn.textContent).toContain('Comparative Case');
 
@@ -249,4 +267,3 @@ describe('ProjectGenerationPage', () => {
     expect(comparativeBtn.textContent).toContain('✓');
   });
 });
-

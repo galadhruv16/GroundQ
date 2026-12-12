@@ -15,7 +15,10 @@ export const generationBlueprintSchema = z.object({
   question_count: z.number().int().min(1).max(100),
   question_styles: z.array(z.string().min(1)).min(1).optional(),
   question_types: z.array(z.string().min(1)).min(1).optional(),
-  topics: z.union([z.array(z.string().uuid()), z.record(z.string(), z.number())]),
+  topics: z.union([
+    z.array(z.string().uuid()),
+    z.record(z.string(), z.number()),
+  ]),
 });
 export type GenerationBlueprint = z.infer<typeof generationBlueprintSchema>;
 
@@ -238,7 +241,9 @@ export const regenerateQuestionSchema = z.object({
   model_name: z.string().trim().optional(),
   model_provider: z.string().trim().optional(),
 });
-export type RegenerateQuestionRequest = z.infer<typeof regenerateQuestionSchema>;
+export type RegenerateQuestionRequest = z.infer<
+  typeof regenerateQuestionSchema
+>;
 
 export const bulkRegenerateQuestionsSchema = z.object({
   bloom_slug: z.string().trim().optional(),
@@ -246,11 +251,17 @@ export const bulkRegenerateQuestionsSchema = z.object({
   instructor_guidance: z.string().trim().max(1000).optional(),
   model_name: z.string().trim().optional(),
   model_provider: z.string().trim().optional(),
-  question_ids: z.array(z.string().uuid()).min(1),
+  question_ids: z.array(z.string().uuid()).min(1).max(25),
 });
 export type BulkRegenerateQuestionsRequest = z.infer<
   typeof bulkRegenerateQuestionsSchema
 >;
+
+export const analyzePyqRequestSchema = z.object({
+  model: z.string().trim().min(1).optional(),
+  provider: z.enum(['gemini', 'ollama', 'groq']).optional(),
+});
+export type AnalyzePyqRequest = z.infer<typeof analyzePyqRequestSchema>;
 
 export const pyqSectionBreakdownSchema = z.object({
   format: z.string().trim().optional(),
@@ -301,6 +312,3 @@ export const listPyqPatternsResponseSchema = z.object({
 export type ListPyqPatternsResponse = z.infer<
   typeof listPyqPatternsResponseSchema
 >;
-
-
-

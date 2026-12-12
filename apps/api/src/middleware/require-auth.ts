@@ -16,6 +16,11 @@ export const requireAuth = async (
   response: Response,
   next: NextFunction,
 ) => {
+  // Short-circuit when already authenticated by a parent router (e.g. projectsRouter)
+  if (request.authUser && request.accessToken) {
+    return next();
+  }
+
   const [scheme, accessToken] =
     request.header('authorization')?.split(' ') ?? [];
 
@@ -23,17 +28,27 @@ export const requireAuth = async (
     return unauthenticated(response);
   }
 
+  let client;
   try {
-    const { data, error } =
-      await createSupabaseUserClient(accessToken).auth.getUser(accessToken);
+    client = createSupabaseUserClient(accessToken);
+  } catch {
+    return response.status(503).json({
+      error: {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Authentication service is not configured.',
+      },
+    });
+  }
+
+  try {
+    const { data, error } = await client.auth.getUser(accessToken);
 
     if (error || !data.user) {
       return unauthenticated(response);
     }
 
-    const authenticatedRequest = request as AuthenticatedRequest;
-    authenticatedRequest.accessToken = accessToken;
-    authenticatedRequest.authUser = {
+    request.accessToken = accessToken;
+    request.authUser = {
       email: data.user.email,
       id: data.user.id,
     };
@@ -42,7 +57,7 @@ export const requireAuth = async (
     return response.status(503).json({
       error: {
         code: 'SERVICE_UNAVAILABLE',
-        message: 'Authentication service is not configured.',
+        message: 'Authentication service is temporarily unavailable.',
       },
     });
   }

@@ -60,16 +60,9 @@ export function getAIProvider(
     return defaultGroqProvider;
   }
 
-  // Ollama provider execution
-  const inst = model
-    ? new OllamaProvider(env.OLLAMA_BASE_URL)
+  return model
+    ? new OllamaProvider(env.OLLAMA_BASE_URL, model)
     : defaultAIProvider;
-  if (!(inst instanceof OllamaProvider)) {
-    throw new Error(
-      'Server assertion failure: Ollama provider requested but resolved provider is not an OllamaProvider instance.',
-    );
-  }
-  return inst;
 }
 
 export { defaultAIProvider };

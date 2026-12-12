@@ -1,16 +1,6 @@
-import net from 'node:net';
+import { isPortInUse } from './port-utils.mjs';
 
 const ports = [3001, 5173];
-
-const isPortInUse = (port) =>
-  new Promise((resolve) => {
-    const socket = net.createConnection({ host: '127.0.0.1', port });
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once('error', () => resolve(false));
-  });
 
 const occupiedPorts = [];
 for (const port of ports) {

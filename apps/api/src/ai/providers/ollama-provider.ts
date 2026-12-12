@@ -2,6 +2,14 @@ import os from 'node:os';
 import type { AIProvider, GenerateOptions } from './ai-provider.js';
 import { env } from '../../config/env.js';
 
+export const EXPECTED_EMBEDDING_DIMENSION = 768;
+
+// Dynamically calculate optimal thread count once at module load to prevent CPU oversubscription.
+// Zen 2 / Ryzen CPU with SMT performs worse when threads > physical cores.
+const CPU_COUNT = os.cpus()?.length || 4;
+const OPTIMAL_THREADS =
+  CPU_COUNT >= 8 ? 4 : Math.max(1, CPU_COUNT <= 4 ? CPU_COUNT : CPU_COUNT - 1);
+
 export function normalizeModelTag(tag: string): string {
   const trimmed = tag.trim().toLowerCase();
   return trimmed.includes(':') ? trimmed : `${trimmed}:latest`;
@@ -19,21 +27,22 @@ export interface PreflightResult {
   available: boolean;
   error?: string;
   reason?:
-    | 'SERVICE_UNREACHABLE'
-    | 'MODEL_NOT_FOUND'
-    | 'EMBEDDING_MODEL_NOT_FOUND';
+    'SERVICE_UNREACHABLE' | 'MODEL_NOT_FOUND' | 'EMBEDDING_MODEL_NOT_FOUND';
   installedModels?: string[];
 }
 
 export class OllamaProvider implements AIProvider {
   readonly name = 'ollama' as const;
 
-  constructor(private readonly baseUrl = env.OLLAMA_BASE_URL) {}
+  constructor(
+    private readonly baseUrl = env.OLLAMA_BASE_URL,
+    private readonly defaultModel?: string,
+  ) {}
 
   async generate(options: GenerateOptions): Promise<string> {
     const controller = new AbortController();
-    const overallTimeoutMs = options.timeoutMs ?? env.OLLAMA_TIMEOUT_MS; // Configurable via OLLAMA_TIMEOUT_MS (default 5 min)
-    const stallTimeoutMs = env.OLLAMA_STALL_TIMEOUT_MS; // Configurable via OLLAMA_STALL_TIMEOUT_MS (default 120s)
+    const overallTimeoutMs = options.timeoutMs ?? env.OLLAMA_TIMEOUT_MS;
+    const stallTimeoutMs = env.OLLAMA_STALL_TIMEOUT_MS;
 
     let stallTimer: NodeJS.Timeout | null = null;
     const resetStallTimer = () => {
@@ -49,29 +58,38 @@ export class OllamaProvider implements AIProvider {
 
     const overallTimer = setTimeout(() => {
       controller.abort(
-        new Error(`Ollama generation timed out after ${overallTimeoutMs / 1000}s`),
+        new Error(
+          `Ollama generation timed out after ${overallTimeoutMs / 1000}s`,
+        ),
       );
     }, overallTimeoutMs);
 
     resetStallTimer();
 
-    // Dynamically calculate optimal thread count to prevent CPU oversubscription.
-    // Zen 2 / Ryzen CPU with SMT performs worse when threads > physical cores.
-    const cpuCount = os.cpus()?.length || 4;
-    const optimalThreads = cpuCount >= 8 ? 4 : Math.max(1, cpuCount <= 4 ? cpuCount : cpuCount - 1);
-
     try {
+      const resolvedModel =
+        options.model ||
+        this.defaultModel ||
+        env.OLLAMA_MODEL ||
+        'mistral:latest';
+
       const response = await fetch(`${this.baseUrl}/api/generate`, {
         body: JSON.stringify({
           format: options.format,
           keep_alive: '30m',
-          model: options.model || env.OLLAMA_MODEL || 'mistral:latest',
+          model: resolvedModel,
           options: {
             num_ctx: 2048,
             num_predict: options.maxTokens ?? 700,
-            num_thread: optimalThreads,
+            num_thread: OPTIMAL_THREADS,
             seed: options.seed ?? 42,
-            stop: ['\n\n\n```', '<|end|>', '<|endoftext|>', '<|im_end|>', '</s>'],
+            stop: [
+              '\n\n\n```',
+              '<|end|>',
+              '<|endoftext|>',
+              '<|im_end|>',
+              '</s>',
+            ],
             temperature: options.temperature ?? 0.35,
           },
           prompt: options.prompt,
@@ -98,6 +116,32 @@ export class OllamaProvider implements AIProvider {
       let accumulated = '';
       let buffer = '';
 
+      const processLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return;
+        let parsed: {
+          done?: boolean;
+          error?: string;
+          response?: string;
+        };
+        try {
+          parsed = JSON.parse(trimmed) as {
+            done?: boolean;
+            error?: string;
+            response?: string;
+          };
+        } catch {
+          // Partial JSON line or malformed chunk, continue
+          return;
+        }
+        if (parsed.error) {
+          throw new Error(`Ollama streamed error: ${parsed.error}`);
+        }
+        if (parsed.response) {
+          accumulated += parsed.response;
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -108,30 +152,15 @@ export class OllamaProvider implements AIProvider {
         buffer = lines.pop() ?? '';
 
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          try {
-            const parsed = JSON.parse(trimmed) as {
-              done?: boolean;
-              response?: string;
-            };
-            if (parsed.response) {
-              accumulated += parsed.response;
-            }
-          } catch {
-            // Partial JSON line or malformed chunk, continue
-          }
+          processLine(line);
         }
       }
 
+      // Flush any trailing multi-byte UTF-8 bytes remaining in decoder
+      buffer += decoder.decode();
       if (buffer.trim()) {
-        try {
-          const parsed = JSON.parse(buffer.trim()) as { response?: string };
-          if (parsed.response) {
-            accumulated += parsed.response;
-          }
-        } catch {
-          // ignore
+        for (const line of buffer.split('\n')) {
+          processLine(line);
         }
       }
 
@@ -165,7 +194,10 @@ export class OllamaProvider implements AIProvider {
       }
 
       const payload = (await response.json()) as { embedding?: number[] };
-      if (!payload.embedding || payload.embedding.length !== 768) {
+      if (
+        !payload.embedding ||
+        payload.embedding.length !== EXPECTED_EMBEDDING_DIMENSION
+      ) {
         return null;
       }
       return payload.embedding;
@@ -204,7 +236,6 @@ export class OllamaProvider implements AIProvider {
         .map((m) => m.name || '')
         .filter(Boolean);
 
-      // 1. Check exact generation model (strict tag match, no base-name false positives)
       if (!matchExactModel(generationModel, installedModels)) {
         return {
           available: false,
@@ -214,7 +245,6 @@ export class OllamaProvider implements AIProvider {
         };
       }
 
-      // 2. Check exact embedding model if required
       if (embeddingModel && !matchExactModel(embeddingModel, installedModels)) {
         return {
           available: false,
@@ -234,12 +264,6 @@ export class OllamaProvider implements AIProvider {
     } finally {
       clearTimeout(timeout);
     }
-  }
-
-  async checkModelAvailability(
-    modelName: string,
-  ): Promise<{ available: boolean; error?: string }> {
-    return this.checkPreflight(modelName);
   }
 }
 

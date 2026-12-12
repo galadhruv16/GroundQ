@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
-import net from 'node:net';
 import process from 'node:process';
+import { isPortInUse } from './port-utils.mjs';
 
 const API_PORT = 3001;
 const WEB_PORT = 5173;
@@ -10,25 +10,6 @@ const OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags';
 
 const isWindows = process.platform === 'win32';
 const shouldOpenBrowser = process.argv.includes('--open');
-
-function isHostPortInUse(host, port) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port });
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once('error', () => resolve(false));
-  });
-}
-
-async function isPortInUse(port) {
-  const [v4, v6] = await Promise.all([
-    isHostPortInUse('127.0.0.1', port),
-    isHostPortInUse('::1', port),
-  ]);
-  return v4 || v6;
-}
 
 async function fetchWithTimeout(url, timeoutMs = 2000) {
   const controller = new AbortController();
@@ -59,15 +40,24 @@ async function ensureOllamaReady() {
     '[GroundQ] Ollama not detected on port 11434. Attempting to start `ollama serve`...',
   );
   try {
+    let spawnFailed = false;
     const ollamaProc = spawn('ollama', ['serve'], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
     });
+    ollamaProc.on('error', () => {
+      spawnFailed = true;
+      console.warn(
+        '[GroundQ] Warning: `ollama` CLI not found on PATH. Local Ollama inference unavailable unless started manually.',
+      );
+    });
     ollamaProc.unref();
 
     for (let i = 0; i < 10; i++) {
+      if (spawnFailed) return;
       await new Promise((r) => setTimeout(r, 500));
+      if (spawnFailed) return;
       try {
         const res = await fetchWithTimeout(OLLAMA_TAGS_URL, 1500);
         if (res.ok) {
@@ -82,9 +72,11 @@ async function ensureOllamaReady() {
         // Keep waiting briefly
       }
     }
-    console.warn(
-      '[GroundQ] Warning: Ollama did not respond in time. Cloud providers (Gemini/Groq) remain available.',
-    );
+    if (!spawnFailed) {
+      console.warn(
+        '[GroundQ] Warning: Ollama did not respond in time. Cloud providers (Gemini/Groq) remain available.',
+      );
+    }
   } catch {
     console.warn(
       '[GroundQ] Warning: `ollama` CLI not found on PATH. Local Ollama inference unavailable unless started manually.',
@@ -135,7 +127,11 @@ function killProcessTree(child) {
       windowsHide: true,
     });
   } else {
-    child.kill('SIGTERM');
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      child.kill('SIGTERM');
+    }
   }
 }
 
@@ -154,17 +150,21 @@ async function waitForHttpReady(url, label, maxAttempts = 60) {
 }
 
 function openBrowser(url) {
-  if (isWindows) {
-    spawn('cmd', ['/c', 'start', '', url], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    }).unref();
-  } else if (process.platform === 'darwin') {
-    spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
-  }
+  const child = isWindows
+    ? spawn('cmd', ['/c', 'start', '', url], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+    : process.platform === 'darwin'
+      ? spawn('open', [url], { detached: true, stdio: 'ignore' })
+      : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+  child.on('error', (err) => {
+    console.warn(
+      `[GroundQ] Could not open browser automatically: ${err.message}`,
+    );
+  });
+  child.unref();
 }
 
 async function main() {
@@ -187,6 +187,7 @@ async function main() {
     'corepack',
     ['pnpm', '--filter', '@groundq/api', 'dev'],
     {
+      detached: !isWindows,
       shell: isWindows,
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -195,6 +196,7 @@ async function main() {
     'corepack',
     ['pnpm', '--filter', '@groundq/web', 'dev'],
     {
+      detached: !isWindows,
       shell: isWindows,
       stdio: ['ignore', 'pipe', 'pipe'],
     },

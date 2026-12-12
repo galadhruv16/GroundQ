@@ -1,10 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import {
-  ProjectTopicsPage,
-  mockDemoModules,
-} from '../src/app/pages/ProjectTopicsPage';
+import { ProjectTopicsPage } from '../src/app/pages/ProjectTopicsPage';
+import { mockDemoModules } from './fixtures/topics';
 
 function renderTopicsPage(projectId = '123e4567-e89b-12d3-a456-426614174000') {
   window.history.pushState({}, '', `/app/projects/${projectId}/topics`);

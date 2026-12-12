@@ -1,20 +1,18 @@
 import { Router } from 'express';
+import { getAuthContext } from '../lib/route-helpers.js';
 import { createSupabaseUserClient } from '../lib/supabase.js';
-import {
-  requireAuth,
-  type AuthenticatedRequest,
-} from '../middleware/require-auth.js';
+import { requireAuth } from '../middleware/require-auth.js';
 
 export const meRouter = Router();
 
 meRouter.get('/', requireAuth, async (request, response, next) => {
   try {
-    const authenticatedRequest = request as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authenticatedRequest.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
     const { data, error } = await client
       .from('profiles')
       .select('id, display_name, avatar_url')
-      .eq('id', authenticatedRequest.authUser.id)
+      .eq('id', authUser.id)
       .single();
 
     if (error) {
@@ -22,7 +20,7 @@ meRouter.get('/', requireAuth, async (request, response, next) => {
     }
 
     return response.json({
-      data: { ...data, email: authenticatedRequest.authUser.email ?? null },
+      data: { ...data, email: authUser.email ?? null },
     });
   } catch (error) {
     return next(error);

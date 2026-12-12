@@ -1,4 +1,4 @@
-import React, { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Icon } from './ui';
 import { clearAllSessionCaches } from '../services/session-store';
 
@@ -8,34 +8,34 @@ interface Props {
 }
 
 interface State {
-  hasError: boolean;
   error: Error | null;
-  errorInfo: ErrorInfo | null;
+  hasError: boolean;
 }
 
 /**
  * Root and route-level Error Boundary for GroundQ.
  * Catches runtime React render exceptions, displays a graceful recovery interface,
- * and completely prevents white screen of death scenarios.
+ * and prevents blank screens.
  */
 export class ErrorBoundary extends Component<Props, State> {
   public override state: State = {
-    hasError: false,
     error: null,
-    errorInfo: null,
+    hasError: false,
   };
 
   public static getDerivedStateFromError(error: Error): State {
     return {
-      hasError: true,
       error,
-      errorInfo: null,
+      hasError: true,
     };
   }
 
   public override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[GroundQ ErrorBoundary caught exception]:', error, errorInfo);
-    this.setState({ errorInfo });
+    console.error(
+      '[GroundQ ErrorBoundary caught exception]:',
+      error,
+      errorInfo,
+    );
   }
 
   private handleReset = () => {
@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
     } catch {
       // Ignore storage errors
     }
-    this.setState({ hasError: false, error: null, errorInfo: null });
+    this.setState({ error: null, hasError: false });
     window.location.reload();
   };
 
@@ -68,7 +68,10 @@ export class ErrorBoundary extends Component<Props, State> {
           {/* Minimal Header */}
           <header className="h-16 px-6 border-b border-black/10 bg-white/80 backdrop-blur-md flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <a className="brand flex items-center gap-2 text-inherit no-underline font-serif font-bold text-lg" href="/">
+              <a
+                className="brand flex items-center gap-2 text-inherit no-underline font-serif font-bold text-lg"
+                href="/"
+              >
                 <span className="brand-mark">
                   <span />
                   <span />
@@ -99,7 +102,8 @@ export class ErrorBoundary extends Component<Props, State> {
               Something went wrong loading this workspace
             </h1>
             <p className="text-sm sm:text-base text-neutral-600 max-w-lg mb-8 leading-relaxed">
-              GroundQ encountered an unexpected rendering issue. Your project data and uploaded resources are completely safe.
+              GroundQ encountered an unexpected rendering issue. Your project
+              data and uploaded resources are completely safe.
             </p>
 
             <div className="flex flex-wrap items-center justify-center gap-3 mb-8">

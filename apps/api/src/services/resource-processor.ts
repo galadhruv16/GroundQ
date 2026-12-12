@@ -1,134 +1,34 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { PDFParse } from 'pdf-parse';
+import {
+  EXPECTED_EMBEDDING_DIMENSION,
+  defaultAIProvider,
+  matchExactModel,
+} from '../ai/providers/ollama-provider.js';
 import { env } from '../config/env.js';
-import { extractPagesFromDocx, extractPagesFromPptx } from './office-extractor.js';
-import { matchExactModel } from '../ai/providers/ollama-provider.js';
+import {
+  chunkPages,
+  type ChunkItem,
+  type ExtractedPage,
+} from './ingestion/chunker.js';
+import {
+  extractDocumentPages,
+  extractPagesFromPdf,
+} from './ingestion/extractors.js';
 
-export interface ExtractedPage {
-  pageNumber: number;
-  text: string;
-}
-
-export interface ChunkItem {
-  chunkIndex: number;
-  pageNumber: number;
-  text: string;
-  tokenCount: number;
-}
-
-/**
- * Extracts page-by-page text from a PDF buffer.
- */
-export async function extractPagesFromPdf(buffer: Buffer): Promise<{
-  pages: ExtractedPage[];
-  totalPages: number;
-}> {
-  const parser = new PDFParse({ data: buffer });
-  try {
-    const textResult = await parser.getText();
-    const pages: ExtractedPage[] = textResult.pages.map((p) => ({
-      pageNumber: p.num,
-      text: p.text.trim(),
-    }));
-
-    return {
-      pages,
-      totalPages: textResult.total,
-    };
-  } finally {
-    await parser.destroy();
-  }
-}
-
-/**
- * Splits extracted pages into page-bounded semantic chunks.
- */
-export function chunkPages(
-  pages: ExtractedPage[],
-  targetChunkChars = 1200,
-  overlapChars = 200,
-): ChunkItem[] {
-  const chunks: ChunkItem[] = [];
-  let globalIndex = 0;
-
-  for (const page of pages) {
-    const text = page.text.trim();
-    if (!text) continue;
-
-    if (text.length <= targetChunkChars) {
-      chunks.push({
-        chunkIndex: globalIndex++,
-        pageNumber: page.pageNumber,
-        text,
-        tokenCount: Math.ceil(text.length / 4),
-      });
-      continue;
-    }
-
-    let start = 0;
-    while (start < text.length) {
-      const end = Math.min(start + targetChunkChars, text.length);
-      const chunkText = text.substring(start, end).trim();
-
-      if (chunkText.length > 0) {
-        chunks.push({
-          chunkIndex: globalIndex++,
-          pageNumber: page.pageNumber,
-          text: chunkText,
-          tokenCount: Math.ceil(chunkText.length / 4),
-        });
-      }
-
-      if (end >= text.length) break;
-      start += targetChunkChars - overlapChars;
-    }
-  }
-
-  return chunks;
-}
-
-export const EXPECTED_EMBEDDING_DIMENSION = 768;
+export {
+  EXPECTED_EMBEDDING_DIMENSION,
+  chunkPages,
+  extractPagesFromPdf,
+  type ChunkItem,
+  type ExtractedPage,
+};
 
 /**
  * Computes 768-dimensional embedding vector strictly using local Ollama (nomic-embed-text).
  * Enforces local-first data privacy: never calls external cloud embedding APIs.
  */
 export async function getEmbedding(text: string): Promise<number[] | null> {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      env.OLLAMA_EMBEDDING_TIMEOUT_MS,
-    );
-
-    const response = await fetch(`${env.OLLAMA_BASE_URL}/api/embeddings`, {
-      body: JSON.stringify({
-        keep_alive: '30m',
-        model: env.EMBEDDING_MODEL,
-        prompt: text,
-      }),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeoutId));
-
-    if (response.ok) {
-      const payload = (await response.json()) as { embedding?: number[] };
-      if (
-        payload.embedding &&
-        payload.embedding.length === EXPECTED_EMBEDDING_DIMENSION
-      ) {
-        return payload.embedding;
-      }
-    }
-    return null;
-  } catch (err) {
-    console.warn(
-      `[resource-processor] Local Ollama embedding failed (${env.EMBEDDING_MODEL} @ ${env.OLLAMA_BASE_URL}):`,
-      err instanceof Error ? err.message : String(err),
-    );
-    return null;
-  }
+  return defaultAIProvider.embed(text);
 }
 
 /**
@@ -259,7 +159,9 @@ export async function processResourcePipeline(
         `[resource-processor] Failed to update run ${runId}:`,
         error,
       );
-      throw new Error(`Database error updating processing run: ${error.message}`);
+      throw new Error(
+        `Database error updating processing run: ${error.message}`,
+      );
     }
   };
 
@@ -307,11 +209,17 @@ export async function processResourcePipeline(
     const buffer = Buffer.from(arrayBuffer);
 
     // 2. Fetch resource details for format-specific routing
-    const { data: resourceRecord } = await client
+    const { data: resourceRecord, error: recordError } = await client
       .from('resources')
       .select('file_extension, mime_type, original_filename')
       .eq('id', resourceId)
       .maybeSingle();
+
+    if (recordError) {
+      throw new Error(
+        `Failed to load resource metadata: ${recordError.message}`,
+      );
+    }
 
     const fileExt = (
       resourceRecord?.file_extension ||
@@ -320,74 +228,14 @@ export async function processResourcePipeline(
     ).toLowerCase();
     const mimeType = (resourceRecord?.mime_type || '').toLowerCase();
 
-    let pages: ExtractedPage[] = [];
-    let totalPages = 0;
-    let parserVersion = 'pdf-parse-v1';
-    const ocrApplied = false;
-
-    if (
-      fileExt === 'pptx' ||
-      fileExt === 'ppt' ||
-      mimeType.includes('presentation')
-    ) {
-      await updateRun({ metadata: { stage: 'PARSING_PRESENTATION' } });
-      console.log(
-        `[resource-processor] Extracting slides from presentation (${buffer.length} bytes)...`,
-      );
-      const presResult = extractPagesFromPptx(buffer);
-      pages = presResult.pages;
-      totalPages = presResult.totalPages;
-      parserVersion = 'pptx-slide-parser-v1';
-    } else if (
-      fileExt === 'docx' ||
-      fileExt === 'doc' ||
-      mimeType.includes('wordprocessingml')
-    ) {
-      await updateRun({ metadata: { stage: 'PARSING_DOCX' } });
-      console.log(
-        `[resource-processor] Extracting text from Word document (${buffer.length} bytes)...`,
-      );
-      const docResult = extractPagesFromDocx(buffer);
-      pages = docResult.pages;
-      totalPages = docResult.totalPages;
-      parserVersion = 'docx-parser-v1';
-    } else if (
-      ['png', 'jpg', 'jpeg', 'webp'].includes(fileExt) ||
-      mimeType.startsWith('image/')
-    ) {
-      throw new Error(
-        'Image resource processing requires local OCR, which is not available in GroundQ. Please upload digital text documents (selectable PDF, DOCX, or PPTX).',
-      );
-    } else {
-      // PDF processing: extract selectable text layer first
-      await updateRun({ metadata: { stage: 'EXTRACTING_TEXT' } });
-      console.log(
-        `[resource-processor] Extracting pages from PDF buffer (${buffer.length} bytes)...`,
-      );
-      const digitalResult = await extractPagesFromPdf(buffer);
-      const digitalChars = digitalResult.pages.reduce(
-        (sum, p) => sum + p.text.length,
-        0,
-      );
-
-      console.log(
-        `[resource-processor] Digital text extraction result: ${digitalResult.totalPages} pages, ${digitalChars} characters`,
-      );
-
-      // Check if document is scanned or has non-selectable/handwritten text
-      if (
-        digitalChars < 50 ||
-        digitalChars / (digitalResult.totalPages || 1) < 10
-      ) {
-        throw new Error(
-          `Scanned or non-selectable PDF detected (${digitalChars} digital characters extracted across ${digitalResult.totalPages} pages). Local OCR is not available in GroundQ. Please upload a selectable digital text PDF, DOCX, or PPTX document.`,
-        );
-      }
-
-      pages = digitalResult.pages;
-      totalPages = digitalResult.totalPages;
-      parserVersion = 'pdf-parse-v1';
-    }
+    const { pages, parserVersion, totalPages } = await extractDocumentPages({
+      buffer,
+      fileExt,
+      mimeType,
+      onStage: async (stage) => {
+        await updateRun({ metadata: { stage } });
+      },
+    });
 
     const totalExtractedChars = pages.reduce(
       (sum, p) => sum + p.text.length,
@@ -401,7 +249,7 @@ export async function processResourcePipeline(
     }
 
     console.log(
-      `[resource-processor] Extraction completed via ${parserVersion}: ${totalPages} pages/slides, ${totalExtractedChars} characters (OCR: ${ocrApplied})`,
+      `[resource-processor] Extraction completed via ${parserVersion}: ${totalPages} pages/slides, ${totalExtractedChars} characters`,
     );
 
     // 3. Chunk page text
@@ -411,11 +259,11 @@ export async function processResourcePipeline(
       `[resource-processor] Generated ${chunks.length} page-bounded chunks`,
     );
 
-    // 3b. Ollama Embedding Preflight Check (verifies reachability, exact model tag, and dimension probe)
+    // 3b. Ollama Embedding Preflight Check
     await updateRun({ metadata: { stage: 'EMBEDDING_PREFLIGHT' } });
     await runEmbeddingPreflight();
 
-    // 4. Generate embeddings with bounded concurrency (concurrency = 1)
+    // 4. Generate embeddings sequentially to avoid CPU thrashing and RAM contention
     await updateRun({
       metadata: {
         embedded_chunks: 0,
@@ -425,58 +273,56 @@ export async function processResourcePipeline(
       },
     });
 
-    // Concurrency set to 1 for local Ollama embeddings to avoid CPU thrashing and RAM contention
-    const CONCURRENCY = 1;
-    let completedEmbeddings = 0;
     const embeddings = new Array<number[] | null>(chunks.length);
-    let nextIdx = 0;
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const chunk = chunks[idx]!;
+      embeddings[idx] = await getEmbedding(chunk.text);
+      const completedEmbeddings = idx + 1;
 
-    const workers = Array.from(
-      { length: Math.min(CONCURRENCY, chunks.length) },
-      async () => {
-        while (nextIdx < chunks.length) {
-          const idx = nextIdx++;
-          const chunk = chunks[idx]!;
-          embeddings[idx] = await getEmbedding(chunk.text);
-          completedEmbeddings++;
-
-          if (
-            completedEmbeddings % 25 === 0 ||
-            completedEmbeddings === chunks.length
-          ) {
-            await updateRun({
-              metadata: {
-                embedded_chunks: completedEmbeddings,
-                progress_percent: Math.round(
-                  (completedEmbeddings / chunks.length) * 100,
-                ),
-                stage: 'EMBEDDING',
-                total_chunks: chunks.length,
-              },
-            });
-          }
-        }
-      },
-    );
-    await Promise.all(workers);
+      if (
+        completedEmbeddings % 25 === 0 ||
+        completedEmbeddings === chunks.length
+      ) {
+        await updateRun({
+          metadata: {
+            embedded_chunks: completedEmbeddings,
+            progress_percent: Math.round(
+              (completedEmbeddings / chunks.length) * 100,
+            ),
+            stage: 'EMBEDDING',
+            total_chunks: chunks.length,
+          },
+        });
+      }
+    }
 
     // Validate that every single chunk received a valid 768-dim vector embedding
-    const EXPECTED_DIMENSION = 768;
     const failedEmbeddingIdx = embeddings.findIndex(
-      (emb) => !emb || emb.length !== EXPECTED_DIMENSION,
+      (emb) => !emb || emb.length !== EXPECTED_EMBEDDING_DIMENSION,
     );
     if (failedEmbeddingIdx !== -1) {
       const failedVec = embeddings[failedEmbeddingIdx];
       const detail = !failedVec
         ? `Embedding failed or timed out on chunk #${failedEmbeddingIdx}`
-        : `Vector dimension mismatch on chunk #${failedEmbeddingIdx}: received ${failedVec.length}, expected ${EXPECTED_DIMENSION}`;
+        : `Vector dimension mismatch on chunk #${failedEmbeddingIdx}: received ${failedVec.length}, expected ${EXPECTED_EMBEDDING_DIMENSION}`;
       throw new Error(
         `Incomplete embeddings for resource ${resourceId}: ${detail}. Resource processing aborted.`,
       );
     }
 
-    // 5. Batch insert chunks in batches of 50 to optimize database round-trips
+    // 5. Remove any stale chunks from prior processing runs before inserting the new batch
     await updateRun({ metadata: { stage: 'PERSISTING_CHUNKS' } });
+    const { error: deleteError } = await client
+      .from('resource_chunks')
+      .delete()
+      .eq('resource_id', resourceId);
+
+    if (deleteError) {
+      throw new Error(
+        `Failed to clear prior resource chunks before re-indexing: ${deleteError.message}`,
+      );
+    }
+
     const chunkRows = chunks.map((chunk, idx) => ({
       chunk_index: chunk.chunkIndex,
       embedding: embeddings[idx] ?? undefined,
@@ -505,7 +351,7 @@ export async function processResourcePipeline(
       }
     }
 
-    // 5. Finalize processing run and resource state
+    // 6. Finalize processing run and resource state
     const completedAt = new Date().toISOString();
     await updateRun(
       {
@@ -514,7 +360,7 @@ export async function processResourcePipeline(
         embedding_model: env.EMBEDDING_MODEL,
         metadata: {
           chunk_count: chunks.length,
-          ocr_applied: ocrApplied,
+          ocr_applied: false,
           page_count: totalPages,
           stage: 'COMPLETED',
           total_chars: totalExtractedChars,

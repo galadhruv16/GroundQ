@@ -264,7 +264,9 @@ describe('generation planner and routes', () => {
 
   it('rejects unauthenticated questions versions creation requests', async () => {
     const response = await request(createApp())
-      .post(`/api/v1/projects/${dummyProjectId}/questions/${dummyRunId}/versions`)
+      .post(
+        `/api/v1/projects/${dummyProjectId}/questions/${dummyRunId}/versions`,
+      )
       .send({
         question_text: 'What is a distributed commit protocol?',
       });
@@ -274,7 +276,9 @@ describe('generation planner and routes', () => {
 
   it('rejects unauthenticated questions regenerate requests', async () => {
     const response = await request(createApp())
-      .post(`/api/v1/projects/${dummyProjectId}/questions/${dummyRunId}/regenerate`)
+      .post(
+        `/api/v1/projects/${dummyProjectId}/questions/${dummyRunId}/regenerate`,
+      )
       .send({
         bloom_slug: 'analyze',
         difficulty_slug: 'HARD',
@@ -296,7 +300,9 @@ describe('generation planner and routes', () => {
 
   describe('safeParseJson truncation repair', () => {
     it('parses valid JSON string', () => {
-      const parsed = safeParseJson('{"stem": "What is latent heat?", "question_type": "SHORT_ANSWER"}');
+      const parsed = safeParseJson(
+        '{"stem": "What is latent heat?", "question_type": "SHORT_ANSWER"}',
+      );
       expect(parsed).toEqual({
         stem: 'What is latent heat?',
         question_type: 'SHORT_ANSWER',
@@ -304,19 +310,22 @@ describe('generation planner and routes', () => {
     });
 
     it('automatically repairs JSON missing closing braces', () => {
-      const truncated = '{"stem": "Explain dehumidification process in cooling towers.", "model_answer": "It involves heat exchange."';
+      const truncated =
+        '{"stem": "Explain dehumidification process in cooling towers.", "model_answer": "It involves heat exchange."';
       const parsed = safeParseJson(truncated);
       expect(parsed).toBeDefined();
-      expect(parsed?.stem).toBe('Explain dehumidification process in cooling towers.');
+      expect(parsed?.stem).toBe(
+        'Explain dehumidification process in cooling towers.',
+      );
       expect(parsed?.model_answer).toBe('It involves heat exchange.');
     });
 
     it('repairs JSON with unclosed trailing string and open brace', () => {
-      const cutOff = '{"stem": "In the context of dehumidification, consider a situation where you need to choose';
+      const cutOff =
+        '{"stem": "In the context of dehumidification, consider a situation where you need to choose';
       const parsed = safeParseJson(cutOff);
       expect(parsed).toBeDefined();
       expect(parsed?.stem).toContain('In the context of dehumidification');
     });
   });
 });
-

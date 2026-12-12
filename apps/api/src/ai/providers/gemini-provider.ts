@@ -3,13 +3,14 @@ import { env } from '../../config/env.js';
 
 const FALLBACK_MODELS = [
   'gemini-flash-lite-latest',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
   'gemini-flash-latest',
-  'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3.7-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash',
 ];
+
+const RETRYABLE_STATUSES = new Set([404, 429, 503]);
 
 export class GeminiProvider implements AIProvider {
   readonly name = 'gemini' as const;
@@ -33,7 +34,6 @@ export class GeminiProvider implements AIProvider {
     }
 
     const requestedModel = options.model || this.defaultModel;
-    // Build candidate model list with requested model first, then known working fallbacks
     const candidateModels = Array.from(
       new Set([requestedModel, ...FALLBACK_MODELS]),
     );
@@ -48,7 +48,16 @@ export class GeminiProvider implements AIProvider {
       );
 
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.apiKey}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const generationConfig: Record<string, unknown> = {
+          responseMimeType:
+            options.format === 'json' ? 'application/json' : undefined,
+          temperature: options.temperature ?? 0.2,
+        };
+        if (typeof options.maxTokens === 'number') {
+          generationConfig.maxOutputTokens = options.maxTokens;
+        }
+
         const response = await fetch(url, {
           body: JSON.stringify({
             contents: [
@@ -56,34 +65,27 @@ export class GeminiProvider implements AIProvider {
                 parts: [{ text: options.prompt }],
               },
             ],
-            generationConfig: {
-              responseMimeType:
-                options.format === 'json' ? 'application/json' : undefined,
-              temperature: options.temperature ?? 0.2,
-            },
+            generationConfig,
             systemInstruction: options.system
               ? {
                   parts: [{ text: options.system }],
                 }
               : undefined,
           }),
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': this.apiKey,
+          },
           method: 'POST',
           signal: controller.signal,
         });
 
-        if (
-          response.status === 404 ||
-          response.status === 503 ||
-          response.status === 400 ||
-          response.status === 429
-        ) {
+        if (RETRYABLE_STATUSES.has(response.status)) {
           const errBody = await response.text().catch(() => '');
           console.warn(
             `[GeminiProvider] Model ${model} returned HTTP ${response.status}. Trying next fallback... Details: ${errBody.slice(0, 150)}`,
           );
           if (response.status === 429) {
-            // Respect rate-limit window before falling back to next model
             await new Promise((resolve) => setTimeout(resolve, 2500));
           }
           lastError = new Error(
@@ -107,17 +109,16 @@ export class GeminiProvider implements AIProvider {
           }>;
         };
 
-        const generatedText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+        const generatedText =
+          payload.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!generatedText) {
           throw new Error('Gemini API returned an empty response candidate.');
         }
 
         return generatedText;
       } catch (err: unknown) {
-        lastError = err instanceof Error ? err : new Error(String(err));
-        if (candidateModels.indexOf(model) === candidateModels.length - 1) {
-          throw lastError;
-        }
+        // Never retry non-retryable HTTP errors (400/401/403) or timeouts across all fallback models
+        throw err instanceof Error ? err : new Error(String(err));
       } finally {
         clearTimeout(timeout);
       }
@@ -135,7 +136,8 @@ export class GeminiProvider implements AIProvider {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${this.apiKey}`;
+      const url =
+        'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent';
       const response = await fetch(url, {
         body: JSON.stringify({
           content: {
@@ -143,15 +145,16 @@ export class GeminiProvider implements AIProvider {
           },
           model: 'models/text-embedding-004',
         }),
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
         method: 'POST',
         signal: controller.signal,
       });
 
       if (!response.ok) {
-        throw new Error(
-          `Gemini embedding returned HTTP ${response.status}`,
-        );
+        throw new Error(`Gemini embedding returned HTTP ${response.status}`);
       }
 
       const payload = (await response.json()) as {

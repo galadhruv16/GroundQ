@@ -1,25 +1,30 @@
+import type {
+  Project,
+  ProjectInfo,
+  QuestionItem,
+  ResourceItem,
+  TopicWithSubtopics,
+} from '../../types/domain';
+
 /**
  * Session Cache Store for GroundQ
  *
- * Provides instant in-memory and sessionStorage caching for project resources,
- * topics, questions, and metadata. Eliminates "0 resource error" flashes and
- * redundant network requests on tab navigation.
+ * Provides typed in-memory and sessionStorage caching for project resources,
+ * topics, questions, and metadata.
  */
 
 export interface CachedProjectData {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  project?: any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  resources?: any[];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  topics?: any[];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  questions?: any[];
   lastUpdated: number;
+  project?: Project | ProjectInfo | null;
+  questions?: QuestionItem[];
+  resources?: ResourceItem[];
+  topics?: TopicWithSubtopics[];
 }
 
 const memoryStore: Record<string, CachedProjectData> = {};
 const STORAGE_PREFIX = 'groundq_cache_';
+const PRACTICE_PREFIX = 'groundq_practice_';
+const ACTIVE_RUNS_KEY = 'groundq_active_runs';
 
 export function getCachedProject(projectId: string): CachedProjectData | null {
   if (memoryStore[projectId]) {
@@ -29,21 +34,34 @@ export function getCachedProject(projectId: string): CachedProjectData | null {
   try {
     const raw = sessionStorage.getItem(`${STORAGE_PREFIX}${projectId}`);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
+        const record = parsed as Record<string, unknown>;
         const validated: CachedProjectData = {
-          project: parsed.project ?? null,
-          resources: Array.isArray(parsed.resources) ? parsed.resources : [],
-          topics: Array.isArray(parsed.topics) ? parsed.topics : [],
-          questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-          lastUpdated: typeof parsed.lastUpdated === 'number' ? parsed.lastUpdated : Date.now(),
+          lastUpdated:
+            typeof record.lastUpdated === 'number'
+              ? record.lastUpdated
+              : Date.now(),
+          project:
+            record.project && typeof record.project === 'object'
+              ? (record.project as ProjectInfo)
+              : null,
+          questions: Array.isArray(record.questions)
+            ? (record.questions as QuestionItem[])
+            : [],
+          resources: Array.isArray(record.resources)
+            ? (record.resources as ResourceItem[])
+            : [],
+          topics: Array.isArray(record.topics)
+            ? (record.topics as TopicWithSubtopics[])
+            : [],
         };
         memoryStore[projectId] = validated;
         return validated;
       }
     }
   } catch {
-    // Session storage unavailable or invalid
+    // Session storage unavailable or invalid JSON
   }
 
   return null;
@@ -63,9 +81,12 @@ export function updateProjectCache(
   memoryStore[projectId] = updated;
 
   try {
-    sessionStorage.setItem(`${STORAGE_PREFIX}${projectId}`, JSON.stringify(updated));
+    sessionStorage.setItem(
+      `${STORAGE_PREFIX}${projectId}`,
+      JSON.stringify(updated),
+    );
   } catch {
-    // Session storage quota or unavailable
+    // Session storage quota exceeded or unavailable
   }
 }
 
@@ -73,8 +94,9 @@ export function clearProjectCache(projectId: string): void {
   delete memoryStore[projectId];
   try {
     sessionStorage.removeItem(`${STORAGE_PREFIX}${projectId}`);
+    sessionStorage.removeItem(`${PRACTICE_PREFIX}${projectId}`);
   } catch {
-    // Ignore
+    // Ignore storage errors
   }
 }
 
@@ -86,49 +108,105 @@ export function clearAllSessionCaches(): void {
     const keysToRemove: string[] = [];
     for (let i = 0; i < sessionStorage.length; i++) {
       const k = sessionStorage.key(i);
-      if (k?.startsWith(STORAGE_PREFIX)) {
+      if (
+        k &&
+        (k.startsWith(STORAGE_PREFIX) ||
+          k.startsWith(PRACTICE_PREFIX) ||
+          k === ACTIVE_RUNS_KEY)
+      ) {
         keysToRemove.push(k);
       }
     }
     keysToRemove.forEach((k) => sessionStorage.removeItem(k));
   } catch {
-    // Ignore
+    // Ignore storage errors
   }
 }
 
 export interface PracticeSessionState {
-  mode: 'practice' | 'mock';
-  selectedAnswers: Record<string, string>;
-  freeResponseAnswers: Record<string, string>;
-  flaggedQuestionIds: string[];
-  visitedQuestionIds: string[];
-  verifiedQuestionIds: string[];
-  secondsRemaining: number;
-  isSubmitted: boolean;
   currentQuestionIndex: number;
+  flaggedQuestionIds: string[];
+  freeResponseAnswers: Record<string, string>;
+  isSubmitted: boolean;
   lastUpdated: number;
+  mode: 'mock' | 'practice';
+  secondsRemaining: number;
+  selectedAnswers: Record<string, string>;
+  verifiedQuestionIds: string[];
+  visitedQuestionIds: string[];
 }
 
-const PRACTICE_PREFIX = 'groundq_practice_';
+function isStringRecord(val: unknown): val is Record<string, string> {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  return Object.values(val).every((v) => typeof v === 'string');
+}
 
-export function getPracticeSession(projectId: string): PracticeSessionState | null {
+function isStringArray(val: unknown): val is string[] {
+  return Array.isArray(val) && val.every((v) => typeof v === 'string');
+}
+
+export function getPracticeSession(
+  projectId: string,
+): PracticeSessionState | null {
   try {
     const raw = sessionStorage.getItem(`${PRACTICE_PREFIX}${projectId}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        return parsed as PracticeSessionState;
-      }
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
     }
+    const rec = parsed as Record<string, unknown>;
+    const mode =
+      rec.mode === 'mock' || rec.mode === 'practice' ? rec.mode : 'practice';
+    return {
+      currentQuestionIndex:
+        typeof rec.currentQuestionIndex === 'number' &&
+        Number.isFinite(rec.currentQuestionIndex) &&
+        rec.currentQuestionIndex >= 0
+          ? Math.floor(rec.currentQuestionIndex)
+          : 0,
+      flaggedQuestionIds: isStringArray(rec.flaggedQuestionIds)
+        ? rec.flaggedQuestionIds
+        : [],
+      freeResponseAnswers: isStringRecord(rec.freeResponseAnswers)
+        ? rec.freeResponseAnswers
+        : {},
+      isSubmitted: Boolean(rec.isSubmitted),
+      lastUpdated:
+        typeof rec.lastUpdated === 'number' && Number.isFinite(rec.lastUpdated)
+          ? rec.lastUpdated
+          : Date.now(),
+      mode,
+      secondsRemaining:
+        typeof rec.secondsRemaining === 'number' &&
+        Number.isFinite(rec.secondsRemaining) &&
+        rec.secondsRemaining >= 0
+          ? Math.floor(rec.secondsRemaining)
+          : 3600,
+      selectedAnswers: isStringRecord(rec.selectedAnswers)
+        ? rec.selectedAnswers
+        : {},
+      verifiedQuestionIds: isStringArray(rec.verifiedQuestionIds)
+        ? rec.verifiedQuestionIds
+        : [],
+      visitedQuestionIds: isStringArray(rec.visitedQuestionIds)
+        ? rec.visitedQuestionIds
+        : [],
+    };
   } catch {
-    // Session storage unavailable
+    return null;
   }
-  return null;
 }
 
-export function savePracticeSession(projectId: string, state: PracticeSessionState): void {
+export function savePracticeSession(
+  projectId: string,
+  state: PracticeSessionState,
+): void {
   try {
-    sessionStorage.setItem(`${PRACTICE_PREFIX}${projectId}`, JSON.stringify(state));
+    sessionStorage.setItem(
+      `${PRACTICE_PREFIX}${projectId}`,
+      JSON.stringify(state),
+    );
   } catch {
     // Session storage quota or unavailable
   }
@@ -141,4 +219,3 @@ export function clearPracticeSession(projectId: string): void {
     // Ignore
   }
 }
-

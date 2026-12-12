@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Icon, Logo, SectionEyebrow, SiteHeader } from '../components/ui';
 import { Link, useNavigate } from 'react-router-dom';
-import { getSupabaseClient } from '../../lib/supabase';
+import { useAuthSession } from '../../hooks/useAuthSession';
 
 const BLUEPRINT_TYPES = ['Mixed', 'MCQ', 'Short answer'] as const;
 const BLUEPRINT_DIFFICULTIES = ['Easy', 'Medium', 'Hard'] as const;
@@ -16,7 +16,8 @@ const BLUEPRINT_BLOOMS = [
 
 function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
   const navigate = useNavigate();
-  const [selectedType, setSelectedType] = useState<(typeof BLUEPRINT_TYPES)[number]>('Mixed');
+  const [selectedType, setSelectedType] =
+    useState<(typeof BLUEPRINT_TYPES)[number]>('Mixed');
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<(typeof BLUEPRINT_DIFFICULTIES)[number]>('Medium');
   const [selectedBlooms, setSelectedBlooms] = useState<Set<string>>(
@@ -64,7 +65,11 @@ function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
           <div className="blueprint-grid">
             <div className="blueprint-field">
               <span className="field-label">QUESTION TYPE</span>
-              <div className="segmented" role="group" aria-label="Question type">
+              <div
+                className="segmented"
+                role="group"
+                aria-label="Question type"
+              >
                 {BLUEPRINT_TYPES.map((type) => (
                   <button
                     key={type}
@@ -79,7 +84,11 @@ function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
             </div>
             <div className="blueprint-field">
               <span className="field-label">DIFFICULTY</span>
-              <div className="difficulty-bars" role="group" aria-label="Difficulty level">
+              <div
+                className="difficulty-bars"
+                role="group"
+                aria-label="Difficulty level"
+              >
                 {BLUEPRINT_DIFFICULTIES.map((diff, idx) => (
                   <button
                     key={diff}
@@ -104,7 +113,7 @@ function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
               </div>
             </div>
           </div>
-          <div className="blueprint-field topic-field">
+          <div className="blueprint-field">
             <span className="field-label">TOPIC DISTRIBUTION</span>
             <div className="topic-bars">
               <span style={{ width: '48%' }} />
@@ -125,7 +134,11 @@ function QuestionBlueprint({ isAuthenticated }: { isAuthenticated: boolean }) {
           </div>
           <div className="blueprint-field">
             <span className="field-label">BLOOM TAXONOMY</span>
-            <div className="bloom-row" role="group" aria-label="Bloom taxonomy levels">
+            <div
+              className="bloom-row"
+              role="group"
+              aria-label="Bloom taxonomy levels"
+            >
               {BLUEPRINT_BLOOMS.map((bloom) => (
                 <button
                   key={bloom}
@@ -330,32 +343,7 @@ function WorkflowCard({
 }
 
 export function LandingPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void getSupabaseClient()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (mounted && data.session) {
-          setIsAuthenticated(true);
-        }
-      })
-      .catch(() => {});
-
-    const {
-      data: { subscription },
-    } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
-      if (mounted) {
-        setIsAuthenticated(Boolean(session));
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
+  const { isAuthenticated } = useAuthSession();
 
   return (
     <div className="site-page">
@@ -616,10 +604,7 @@ export function LandingPage() {
                 className="button button-dark"
                 to={isAuthenticated ? '/app' : '/sign-in'}
               >
-                {isAuthenticated
-                  ? 'Explore the workspace'
-                  : 'Explore the workspace'}{' '}
-                <Icon name="arrow" size={16} />
+                Explore the workspace <Icon name="arrow" size={16} />
               </Link>
             </div>
             <div className="bank-preview">

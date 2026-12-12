@@ -1,10 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import {
-  ProjectResourcesPage,
-  mockDemoResources,
-} from '../src/app/pages/ProjectResourcesPage';
+import { ProjectResourcesPage } from '../src/app/pages/ProjectResourcesPage';
+import { mockDemoResources } from './fixtures/resources';
 
 function renderResourcesPage(
   projectId = '123e4567-e89b-12d3-a456-426614174000',
@@ -82,12 +80,12 @@ describe('ProjectResourcesPage', () => {
 
     expect(screen.getByText('Upload study resource')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /PDF \(selectable & scanned\), PPTX Presentations, DOCX, PNG\/JPG\/WEBP/i,
-      ),
+      screen.getByText(/Selectable PDF, PPTX Presentations, DOCX Documents/i),
     ).toBeInTheDocument();
     expect(screen.getAllByText('Study Material').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Presentation (Slides)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Presentation (Slides)').length).toBeGreaterThan(
+      0,
+    );
     expect(screen.getAllByText('PYQ (Exams)').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Syllabus').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Reference').length).toBeGreaterThan(0);
@@ -141,7 +139,8 @@ describe('ProjectResourcesPage', () => {
         page_count: 24,
         resource_kind: 'PRESENTATION' as const,
         status: 'READY' as const,
-        storage_path: 'resources/projects/cs842/Lecture_05_Distributed_Consensus.pptx',
+        storage_path:
+          'resources/projects/cs842/Lecture_05_Distributed_Consensus.pptx',
       },
       {
         checksum_sha256: 'f6e5d4c3b2',
@@ -157,7 +156,8 @@ describe('ProjectResourcesPage', () => {
         page_count: 1,
         resource_kind: 'STUDY_MATERIAL' as const,
         status: 'READY' as const,
-        storage_path: 'resources/projects/cs842/Whiteboard_Handwritten_Notes.png',
+        storage_path:
+          'resources/projects/cs842/Whiteboard_Handwritten_Notes.png',
       },
     ];
 
@@ -238,11 +238,12 @@ describe('ProjectResourcesPage', () => {
 
     // Without an authenticated session / API response, an explicit error alert is surfaced instead of fake mock data
     expect(
-      await screen.findByText(/Could not analyze "Midterm_Exam_2024_Paper\.pdf"/i),
+      await screen.findByText(
+        /Could not analyze "Midterm_Exam_2024_Paper\.pdf"/i,
+      ),
     ).toBeInTheDocument();
     expect(
       screen.queryByText('Exam Blueprint Analysis'),
     ).not.toBeInTheDocument();
   });
 });
-

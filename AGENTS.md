@@ -32,30 +32,30 @@ These rules apply to every AI coding agent working in this repository.
 
 ## GroundQ V1 boundaries
 
-Preserve the approved localhost modular-monolith architecture:
+Preserve the approved localhost-first modular-monolith architecture:
 
-- React + TypeScript + Vite + Tailwind CSS + shadcn/ui preparation
-- Node.js + TypeScript + Express
+- React 18 + TypeScript + Vite + Tailwind CSS
+- Node.js 22+ + TypeScript + Express
 - pnpm workspaces
-- Shared TypeScript/Zod contracts
-- Supabase PostgreSQL, Auth, Storage, and pgvector
-- Local Ollama inference and local embeddings
+- Shared TypeScript/Zod contracts (`packages/contracts`)
+- Supabase PostgreSQL, Auth, Storage, and pgvector (768-dim HNSW)
+- Multi-engine AI inference behind `AIProvider`: local Ollama (`mistral:latest` / `phi3:latest`) as the default provider and local Ollama `nomic-embed-text:latest` for all embeddings, plus approved optional cloud inference providers (`GeminiProvider`, `GroqProvider`) per ADR-001
 - REST/JSON under `/api/v1`
 
-Do not introduce Prisma or another ORM, cloud LLM providers, public deployment infrastructure, Redis, Kafka, RabbitMQ, Kubernetes, microservices, or distributed workers without explicit approval.
+Do not introduce Prisma or another ORM, OCR/vision pipelines, Redis, Kafka, RabbitMQ, Kubernetes, microservices, or distributed workers without explicit approval.
 
-Do not prematurely implement grading, adaptive learning, tutoring/chatbot behavior, performance analytics, web search, model comparison, numerical solving, or a research dashboard.
+Do not prematurely implement adaptive learning, tutoring/chatbot behavior, student performance analytics, web search, automated essay/numerical solving, or an in-app research dashboard.
 
 When working on domain features:
 
-- Enforce user/project ownership on every project-scoped operation.
+- Enforce user/project ownership on every project-scoped operation (including caches and sub-routes).
 - Keep PostgreSQL/Supabase as the source of truth.
-- Preserve resource provenance, question version history, and version-specific validation.
+- Preserve resource provenance, immutable question version history (`question_versions`), and version-specific validation (`validation_runs` / `validation_checks`).
 - Keep duplicate detection project-scoped.
-- Do not silently relax generation constraints or falsify accepted/review counts.
-- Use archive-first lifecycle rules; do not hard-delete through normal product actions.
-- Keep privileged Supabase credentials on the backend only.
-- Keep model-specific code behind interfaces; never expose Ollama directly to the browser.
+- Do not introduce synthetic slot-filling question fallbacks, silently relax generation constraints, or falsify accepted/review counts.
+- Use archive-first lifecycle rules; do not hard-delete domain entities through normal product actions.
+- Keep privileged Supabase credentials (`SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_SECRET_KEY`) and cloud AI API keys on the backend only.
+- Keep model-specific code behind `AIProvider`; never expose Ollama or cloud AI keys directly to the browser.
 
 ## Documentation and validation
 

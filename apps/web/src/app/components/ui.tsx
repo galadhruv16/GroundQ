@@ -1,6 +1,6 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Link } from 'react-router-dom';
-import { getSupabaseClient } from '../../lib/supabase';
+import { useAuthSession } from '../../hooks/useAuthSession';
 
 export type IconName =
   | 'alert'
@@ -375,32 +375,7 @@ const navItems = [
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void getSupabaseClient()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (mounted && data.session) {
-          setIsAuthenticated(true);
-        }
-      })
-      .catch(() => {});
-
-    const {
-      data: { subscription },
-    } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
-      if (mounted) {
-        setIsAuthenticated(Boolean(session));
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
+  const { isAuthenticated } = useAuthSession();
 
   return (
     <header className="site-header">
@@ -466,7 +441,7 @@ export function SectionEyebrow({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function PortalHeader() {
+function PortalHeader() {
   return (
     <header className="portal-header">
       <div className="shell portal-header-inner">
@@ -484,7 +459,7 @@ export function PortalHeader() {
   );
 }
 
-export function PortalFooter() {
+function PortalFooter() {
   return (
     <footer className="portal-footer">
       <div className="shell portal-footer-inner">

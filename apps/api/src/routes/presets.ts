@@ -1,47 +1,43 @@
 import { Router } from 'express';
 import { createPresetSchema, updatePresetSchema } from '@groundq/contracts';
-import { z } from 'zod';
-import { createSupabaseUserClient } from '../lib/supabase.js';
 import {
-  requireAuth,
-  type AuthenticatedRequest,
-} from '../middleware/require-auth.js';
+  ensureProjectAccess,
+  getAuthContext,
+  parseParamUuid,
+  sendNotFound,
+  sendValidationError,
+} from '../lib/route-helpers.js';
+import { createSupabaseUserClient } from '../lib/supabase.js';
 
-const uuidSchema = z.string().uuid();
-
-const getParams = (request: unknown) =>
-  (request as { params: { presetId?: string; projectId?: string } }).params;
+const PRESET_FIELDS =
+  'id, project_id, owner_id, name, description, configuration, is_system, created_at, updated_at, archived_at';
 
 export const presetsRouter = Router({ mergeParams: true });
-
-presetsRouter.use(requireAuth);
 
 /**
  * GET /api/v1/projects/:projectId/presets
  * Returns available presets (system presets + user/project custom presets)
  */
 presetsRouter.get('/', async (request, response, next) => {
-  const { projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  if (!projectId) {
+    return sendValidationError(response, 'Invalid project ID format.');
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const { data: presets, error } = await client
       .from('generation_presets')
-      .select('*')
+      .select(PRESET_FIELDS)
       .or(
-        `is_system.eq.true,and(owner_id.eq.${authReq.authUser.id},project_id.eq.${parsedProjectId.data})`,
+        `is_system.eq.true,and(owner_id.eq.${authUser.id},project_id.eq.${projectId})`,
       )
       .is('archived_at', null)
       .order('is_system', { ascending: false })
@@ -62,32 +58,28 @@ presetsRouter.get('/', async (request, response, next) => {
  * Create custom preset
  */
 presetsRouter.post('/', async (request, response, next) => {
-  const { projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  if (!projectId) {
+    return sendValidationError(response, 'Invalid project ID format.');
   }
 
   const parsedBody = createPresetSchema.safeParse(request.body);
   if (!parsedBody.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: parsedBody.error.flatten(),
-        message: 'Invalid preset configuration.',
-      },
-    });
+    return sendValidationError(
+      response,
+      'Invalid preset configuration.',
+      parsedBody.error.flatten(),
+    );
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const { data: preset, error } = await client
       .from('generation_presets')
@@ -96,10 +88,10 @@ presetsRouter.post('/', async (request, response, next) => {
         description: parsedBody.data.description,
         is_system: false,
         name: parsedBody.data.name,
-        owner_id: authReq.authUser.id,
-        project_id: parsedProjectId.data,
+        owner_id: authUser.id,
+        project_id: projectId,
       })
-      .select('*')
+      .select(PRESET_FIELDS)
       .single();
 
     if (error) throw error;
@@ -117,51 +109,54 @@ presetsRouter.post('/', async (request, response, next) => {
  * Update custom preset
  */
 presetsRouter.patch('/:presetId', async (request, response, next) => {
-  const { presetId, projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  const parsedPresetId = uuidSchema.safeParse(presetId);
-  if (!parsedProjectId.success || !parsedPresetId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project or preset ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  const presetId = parseParamUuid(request, 'presetId');
+  if (!projectId || !presetId) {
+    return sendValidationError(
+      response,
+      'Invalid project or preset ID format.',
+    );
   }
 
   const parsedBody = updatePresetSchema.safeParse(request.body);
-  if (!parsedBody.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: parsedBody.error.flatten(),
-        message: 'Invalid preset update payload.',
-      },
-    });
+  if (!parsedBody.success || !Object.keys(parsedBody.data).length) {
+    return sendValidationError(
+      response,
+      'Invalid preset update payload.',
+      !parsedBody.success ? parsedBody.error.flatten() : {},
+    );
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const updateData: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };
-    if (parsedBody.data.name) updateData.name = parsedBody.data.name;
-    if (parsedBody.data.description !== undefined)
+    if (parsedBody.data.name !== undefined)
+      updateData.name = parsedBody.data.name;
+    if (parsedBody.data.description !== undefined) {
       updateData.description = parsedBody.data.description;
-    if (parsedBody.data.configuration)
+    }
+    if (parsedBody.data.configuration !== undefined) {
       updateData.configuration = parsedBody.data.configuration;
+    }
 
     const { data: preset, error } = await client
       .from('generation_presets')
       .update(updateData)
-      .eq('id', parsedPresetId.data)
-      .eq('owner_id', authReq.authUser.id)
+      .eq('id', presetId)
+      .eq('project_id', projectId)
+      .eq('owner_id', authUser.id)
       .eq('is_system', false)
       .is('archived_at', null)
-      .select('*')
+      .select(PRESET_FIELDS)
       .single();
 
     if (error) throw error;
@@ -178,31 +173,33 @@ presetsRouter.patch('/:presetId', async (request, response, next) => {
  * POST /api/v1/projects/:projectId/presets/:presetId/archive
  */
 presetsRouter.post('/:presetId/archive', async (request, response, next) => {
-  const { presetId, projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  const parsedPresetId = uuidSchema.safeParse(presetId);
-  if (!parsedProjectId.success || !parsedPresetId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project or preset ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  const presetId = parseParamUuid(request, 'presetId');
+  if (!projectId || !presetId) {
+    return sendValidationError(
+      response,
+      'Invalid project or preset ID format.',
+    );
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const { data: preset, error } = await client
       .from('generation_presets')
       .update({ archived_at: new Date().toISOString() })
-      .eq('id', parsedPresetId.data)
-      .eq('owner_id', authReq.authUser.id)
+      .eq('id', presetId)
+      .eq('project_id', projectId)
+      .eq('owner_id', authUser.id)
       .eq('is_system', false)
       .is('archived_at', null)
-      .select('*')
+      .select(PRESET_FIELDS)
       .single();
 
     if (error) throw error;

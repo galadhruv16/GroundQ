@@ -10,9 +10,7 @@ import {
   normalizeModelTag,
 } from '../src/ai/providers/ollama-provider.js';
 import { PDFParse } from 'pdf-parse';
-import {
-  createSupabaseAdminClient,
-} from '../src/lib/supabase.js';
+import { createSupabaseAdminClient } from '../src/lib/supabase.js';
 import { env } from '../src/config/env.js';
 import {
   EXPECTED_EMBEDDING_DIMENSION,
@@ -33,8 +31,12 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       expect(normalizeModelTag('mistral')).toBe('mistral:latest');
       expect(normalizeModelTag('mistral:latest')).toBe('mistral:latest');
       expect(normalizeModelTag('mistral:7b')).toBe('mistral:7b');
-      expect(normalizeModelTag('nomic-embed-text')).toBe('nomic-embed-text:latest');
-      expect(normalizeModelTag('nomic-embed-text:latest')).toBe('nomic-embed-text:latest');
+      expect(normalizeModelTag('nomic-embed-text')).toBe(
+        'nomic-embed-text:latest',
+      );
+      expect(normalizeModelTag('nomic-embed-text:latest')).toBe(
+        'nomic-embed-text:latest',
+      );
       expect(normalizeModelTag('phi3:mini')).toBe('phi3:mini');
     });
 
@@ -51,7 +53,9 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
 
       // Other models
       expect(matchExactModel('llama3:latest', installedModels)).toBe(false);
-      expect(matchExactModel('nomic-embed-text:v1.5', installedModels)).toBe(false);
+      expect(matchExactModel('nomic-embed-text:v1.5', installedModels)).toBe(
+        false,
+      );
       expect(matchExactModel('nomic-embed-text', installedModels)).toBe(true);
     });
   });
@@ -72,7 +76,10 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         new Error('connect ECONNREFUSED 127.0.0.1:11434'),
       );
 
-      const result = await ollama.checkPreflight('mistral:latest', 'nomic-embed-text:latest');
+      const result = await ollama.checkPreflight(
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      );
       expect(result.available).toBe(false);
       expect(result.reason).toBe('SERVICE_UNREACHABLE');
       expect(result.error).toMatch(/Ollama service is not reachable/i);
@@ -83,7 +90,10 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         new Response('Service Unavailable', { status: 503 }),
       );
 
-      const result = await ollama.checkPreflight('mistral:latest', 'nomic-embed-text:latest');
+      const result = await ollama.checkPreflight(
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      );
       expect(result.available).toBe(false);
       expect(result.reason).toBe('SERVICE_UNREACHABLE');
       expect(result.error).toMatch(/returned HTTP 503/i);
@@ -102,10 +112,15 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         ),
       );
 
-      const result = await ollama.checkPreflight('mistral:latest', 'nomic-embed-text:latest');
+      const result = await ollama.checkPreflight(
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      );
       expect(result.available).toBe(false);
       expect(result.reason).toBe('MODEL_NOT_FOUND');
-      expect(result.error).toMatch(/generation model "mistral:latest" is not installed/i);
+      expect(result.error).toMatch(
+        /generation model "mistral:latest" is not installed/i,
+      );
     });
 
     it('returns embedding model not found when required embedding model is missing', async () => {
@@ -118,10 +133,15 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         ),
       );
 
-      const result = await ollama.checkPreflight('mistral:latest', 'nomic-embed-text:latest');
+      const result = await ollama.checkPreflight(
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      );
       expect(result.available).toBe(false);
       expect(result.reason).toBe('EMBEDDING_MODEL_NOT_FOUND');
-      expect(result.error).toMatch(/embedding model "nomic-embed-text:latest" is not installed/i);
+      expect(result.error).toMatch(
+        /embedding model "nomic-embed-text:latest" is not installed/i,
+      );
     });
 
     it('passes preflight check when both models are installed', async () => {
@@ -137,9 +157,15 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         ),
       );
 
-      const result = await ollama.checkPreflight('mistral:latest', 'nomic-embed-text:latest');
+      const result = await ollama.checkPreflight(
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      );
       expect(result.available).toBe(true);
-      expect(result.installedModels).toEqual(['mistral:latest', 'nomic-embed-text:latest']);
+      expect(result.installedModels).toEqual([
+        'mistral:latest',
+        'nomic-embed-text:latest',
+      ]);
     });
   });
 
@@ -154,8 +180,13 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       );
 
       await expect(
-        runEmbeddingPreflight('http://127.0.0.1:11434', 'nomic-embed-text:latest'),
-      ).rejects.toThrow(/Ollama embedding preflight failed: Ollama service is not reachable/i);
+        runEmbeddingPreflight(
+          'http://127.0.0.1:11434',
+          'nomic-embed-text:latest',
+        ),
+      ).rejects.toThrow(
+        /Ollama embedding preflight failed: Ollama service is not reachable/i,
+      );
     });
 
     it('fails preflight when embedding model is not pulled in Ollama', async () => {
@@ -169,8 +200,13 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       );
 
       await expect(
-        runEmbeddingPreflight('http://127.0.0.1:11434', 'nomic-embed-text:latest'),
-      ).rejects.toThrow(/Required embedding model "nomic-embed-text:latest" is not installed/i);
+        runEmbeddingPreflight(
+          'http://127.0.0.1:11434',
+          'nomic-embed-text:latest',
+        ),
+      ).rejects.toThrow(
+        /Required embedding model "nomic-embed-text:latest" is not installed/i,
+      );
     });
 
     it('fails preflight when embedding model returns wrong vector dimension', async () => {
@@ -195,8 +231,13 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         );
 
       await expect(
-        runEmbeddingPreflight('http://127.0.0.1:11434', 'nomic-embed-text:latest'),
-      ).rejects.toThrow(/produced vector of dimension 512, but GroundQ schema requires exactly 768/i);
+        runEmbeddingPreflight(
+          'http://127.0.0.1:11434',
+          'nomic-embed-text:latest',
+        ),
+      ).rejects.toThrow(
+        /produced vector of dimension 512, but GroundQ schema requires exactly 768/i,
+      );
     });
 
     it('passes preflight when exact model is installed and probe returns 768-dim vector', async () => {
@@ -268,9 +309,12 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
 
   describe('Deduplication & Replacement Enforcement', () => {
     it('accurately identifies duplicate question stems above 0.82 threshold', () => {
-      const stemA = 'In distributed systems how does the Banker algorithm prevent deadlock for threads';
-      const stemB = 'In distributed systems how does the Banker algorithm prevent deadlock with threads';
-      const distinct = 'Describe memory segmentation and paging hardware structures in x86 architecture';
+      const stemA =
+        'In distributed systems how does the Banker algorithm prevent deadlock for threads';
+      const stemB =
+        'In distributed systems how does the Banker algorithm prevent deadlock with threads';
+      const distinct =
+        'Describe memory segmentation and paging hardware structures in x86 architecture';
 
       const simHigh = computeStemSimilarity(stemA, stemB);
       expect(simHigh).toBeGreaterThan(0.82);
@@ -288,11 +332,15 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
 
       // Express error handler intercepts rejected CORS origin
       expect(response.status).toBe(403);
-      expect(response.body.error?.message).toMatch(/CORS request rejected: unauthorized origin/i);
+      expect(response.body.error?.message).toMatch(
+        /CORS request rejected: unauthorized origin/i,
+      );
     });
 
     it('confirms the unauthenticated debug generation-log endpoint is absent', async () => {
-      const response = await request(createApp()).get('/api/v1/debug-generation-log');
+      const response = await request(createApp()).get(
+        '/api/v1/debug-generation-log',
+      );
       expect(response.status).toBe(404);
     });
   });
@@ -304,7 +352,11 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       fileExt?: string;
       mimeType?: string;
     }) {
-      const updateCalls: Array<{ table: string; payload: Record<string, unknown>; status?: string }> = [];
+      const updateCalls: Array<{
+        table: string;
+        payload: Record<string, unknown>;
+        status?: string;
+      }> = [];
       return {
         calls: updateCalls,
         client: {
@@ -312,7 +364,9 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
             from: (_bucket: string) => ({
               download: vi.fn().mockResolvedValue({
                 data: {
-                  arrayBuffer: async () => (options?.downloadData || Buffer.from('mock content')).buffer,
+                  arrayBuffer: async () =>
+                    (options?.downloadData || Buffer.from('mock content'))
+                      .buffer,
                 },
                 error: options?.downloadError || null,
               }),
@@ -329,12 +383,18 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
               },
               error: null,
             }),
-            update: vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-              updateCalls.push({ table, payload, status: payload.status as string | undefined });
-              return {
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              };
-            }),
+            update: vi
+              .fn()
+              .mockImplementation((payload: Record<string, unknown>) => {
+                updateCalls.push({
+                  table,
+                  payload,
+                  status: payload.status as string | undefined,
+                });
+                return {
+                  eq: vi.fn().mockResolvedValue({ error: null }),
+                };
+              }),
           }),
         } as unknown as import('@supabase/supabase-js').SupabaseClient,
       };
@@ -418,12 +478,12 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       sequenceNumber: 1,
       styleSlug: 'ANALYTICAL',
       topicId: 'topic-1',
-      topicName: 'Operating Systems',
       typeSlug: 'MCQ',
     };
 
     it('safeParseJson returns null on conversational non-JSON text', () => {
-      const nonJson = 'Sure! Here is a great multiple-choice question for you: What is paging?';
+      const nonJson =
+        'Sure! Here is a great multiple-choice question for you: What is paging?';
       const result = safeParseJson(nonJson);
       expect(result).toBeNull();
     });
@@ -438,7 +498,8 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
     });
 
     it('extractJsonPayload strips markdown backticks and sanitizes LLM boolean typos', () => {
-      const rawMarkdown = '```json\n{"stem": "Explain virtual memory.", "is_corrent": true}\n```';
+      const rawMarkdown =
+        '```json\n{"stem": "Explain virtual memory.", "is_corrent": true}\n```';
       const extracted = extractJsonPayload(rawMarkdown);
       expect(extracted).toContain('"is_correct": true');
       expect(extracted).not.toContain('```');
@@ -447,10 +508,26 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
     it('normalizeSynthesizedQuestion accepts valid MCQ schema and normalizes options', () => {
       const validPayload = {
         options: [
-          { explanation: 'Incorrect explanation', is_correct: false, option_text: 'Distractor 1' },
-          { explanation: 'Correct explanation', is_correct: true, option_text: 'Correct Option' },
-          { explanation: 'Incorrect explanation', is_correct: false, option_text: 'Distractor 2' },
-          { explanation: 'Incorrect explanation', is_correct: false, option_text: 'Distractor 3' },
+          {
+            explanation: 'Incorrect explanation',
+            is_correct: false,
+            option_text: 'Distractor 1',
+          },
+          {
+            explanation: 'Correct explanation',
+            is_correct: true,
+            option_text: 'Correct Option',
+          },
+          {
+            explanation: 'Incorrect explanation',
+            is_correct: false,
+            option_text: 'Distractor 2',
+          },
+          {
+            explanation: 'Incorrect explanation',
+            is_correct: false,
+            option_text: 'Distractor 3',
+          },
         ],
         stem: 'What is the primary function of the Memory Management Unit (MMU) in an operating system?',
       };
@@ -464,8 +541,10 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
 
   describe('Duplicate Replacement Rejection under PREVENT', () => {
     it('detects high-similarity candidates exceeding 0.82 threshold', () => {
-      const stem1 = 'In modern computer systems explain how the Banker algorithm avoids deadlock condition for multi-threaded processes';
-      const stem2 = 'In modern computer systems explain how the Banker algorithm prevents deadlock condition for multi-threaded processes';
+      const stem1 =
+        'In modern computer systems explain how the Banker algorithm avoids deadlock condition for multi-threaded processes';
+      const stem2 =
+        'In modern computer systems explain how the Banker algorithm prevents deadlock condition for multi-threaded processes';
       const sim = computeStemSimilarity(stem1, stem2);
       expect(sim).toBeGreaterThan(0.82);
 
@@ -503,26 +582,50 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       const originalKey = env.SUPABASE_SERVICE_ROLE_KEY;
       const originalSecret = env.SUPABASE_SECRET_KEY;
       try {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = undefined;
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SECRET_KEY = undefined;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SERVICE_ROLE_KEY = undefined;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SECRET_KEY = undefined;
         expect(() => createSupabaseAdminClient()).toThrow(
           /SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY is not configured on the server/i,
         );
       } finally {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = originalKey;
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SECRET_KEY = originalSecret;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SERVICE_ROLE_KEY = originalKey;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SECRET_KEY = originalSecret;
       }
     });
 
     it('createSupabaseAdminClient instantiates client without session persistence when service-role key is provided', () => {
       const originalKey = env.SUPABASE_SERVICE_ROLE_KEY;
       try {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key-12345';
+        (
+          env as { SUPABASE_SERVICE_ROLE_KEY?: string }
+        ).SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key-12345';
         const client = createSupabaseAdminClient();
         expect(client).toBeDefined();
         expect(client.auth).toBeDefined();
       } finally {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = originalKey;
+        (
+          env as { SUPABASE_SERVICE_ROLE_KEY?: string }
+        ).SUPABASE_SERVICE_ROLE_KEY = originalKey;
       }
     });
 
@@ -530,14 +633,34 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       const originalKey = env.SUPABASE_SERVICE_ROLE_KEY;
       const originalSecret = env.SUPABASE_SECRET_KEY;
       try {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = undefined;
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SECRET_KEY = 'sb_secret_mock_12345';
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SERVICE_ROLE_KEY = undefined;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SECRET_KEY = 'sb_secret_mock_12345';
         const client = createSupabaseAdminClient();
         expect(client).toBeDefined();
         expect(client.auth).toBeDefined();
       } finally {
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SERVICE_ROLE_KEY = originalKey;
-        (env as { SUPABASE_SERVICE_ROLE_KEY?: string; SUPABASE_SECRET_KEY?: string }).SUPABASE_SECRET_KEY = originalSecret;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SERVICE_ROLE_KEY = originalKey;
+        (
+          env as {
+            SUPABASE_SERVICE_ROLE_KEY?: string;
+            SUPABASE_SECRET_KEY?: string;
+          }
+        ).SUPABASE_SECRET_KEY = originalSecret;
       }
     });
 
@@ -547,7 +670,10 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
         from: vi.fn().mockImplementation((_table: string) => ({
           insert: vi.fn().mockReturnValue({
             select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'q-saved-999' }, error: null }),
+              single: vi.fn().mockResolvedValue({
+                data: { id: 'q-saved-999' },
+                error: null,
+              }),
             }),
           }),
           update: vi.fn().mockReturnValue({
@@ -557,7 +683,11 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
       };
 
       // Writing via background client succeeds without depending on user session
-      const res = await adminClient.from('questions').insert({}).select().single();
+      const res = await adminClient
+        .from('questions')
+        .insert({})
+        .select()
+        .single();
       expect(res.data?.id).toBe('q-saved-999');
       expect(res.error).toBeNull();
     });

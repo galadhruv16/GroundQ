@@ -1,215 +1,85 @@
 import { Router } from 'express';
+import { startGenerationRunSchema } from '@groundq/contracts';
 import {
-  startGenerationRunSchema,
-  type BlueprintConfiguration,
-} from '@groundq/contracts';
-import { z } from 'zod';
+  ensureProjectAccess,
+  getAuthContext,
+  parseParamUuid,
+  sendError,
+  sendNotFound,
+  sendValidationError,
+} from '../lib/route-helpers.js';
 import {
   createSupabaseAdminClient,
   createSupabaseUserClient,
 } from '../lib/supabase.js';
-import {
-  requireAuth,
-  type AuthenticatedRequest,
-} from '../middleware/require-auth.js';
+import { resolveGenerationRunConfig } from '../services/generation/config-resolver.js';
 import { executeGenerationRun } from '../services/question-generator.js';
-import { normalizeModelTag } from '../ai/providers/ollama-provider.js';
-import { env } from '../config/env.js';
 
-const uuidSchema = z.string().uuid();
+const GENERATION_RUN_LIST_FIELDS =
+  'id, project_id, blueprint_id, created_by, status, model_provider, model_name, duplicate_policy, requested_count, accepted_count, review_count, error_message, started_at, completed_at, created_at, updated_at';
 
-const getParams = (request: unknown) =>
-  (request as { params: { projectId?: string; runId?: string } }).params;
+const GENERATION_RUN_DETAIL_FIELDS = `${GENERATION_RUN_LIST_FIELDS}, blueprint_snapshot`;
 
 export const generationRunsRouter = Router({ mergeParams: true });
-
-generationRunsRouter.use(requireAuth);
 
 /**
  * POST /api/v1/projects/:projectId/generation-runs
  * Start an asynchronous question generation run
  */
 generationRunsRouter.post('/', async (request, response, next) => {
-  const { projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  if (!projectId) {
+    return sendValidationError(response, 'Invalid project ID format.');
   }
 
   const parsedBody = startGenerationRunSchema.safeParse(request.body);
   if (!parsedBody.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: parsedBody.error.flatten(),
-        message: 'Invalid generation run request.',
-      },
-    });
+    return sendValidationError(
+      response,
+      'Invalid generation run request.',
+      parsedBody.error.flatten(),
+    );
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
-    const projectId = parsedProjectId.data;
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
 
-    // Verify project exists, belongs to authenticated user, and is not archived
-    const { data: project, error: projectError } = await client
-      .from('projects')
-      .select('id, owner_id, archived_at')
-      .eq('id', projectId)
-      .eq('owner_id', authReq.authUser.id)
-      .maybeSingle();
-
-    if (projectError) throw projectError;
-    if (!project || project.archived_at) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          details: {},
-          message: 'Project not found or archived.',
-        },
-      });
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
     }
 
-    let config: BlueprintConfiguration;
-    let blueprintId: string | null = null;
+    const {
+      blueprintId,
+      config,
+      effectiveModel,
+      effectiveProvider,
+      requestedCount,
+    } = await resolveGenerationRunConfig({
+      body: parsedBody.data,
+      client,
+      projectId,
+    });
 
-    if (parsedBody.data.blueprint_id) {
-      blueprintId = parsedBody.data.blueprint_id;
-      const { data: bp, error: bpError } = await client
-        .from('generation_blueprints')
-        .select('*')
-        .eq('id', blueprintId)
-        .eq('project_id', parsedProjectId.data)
-        .maybeSingle();
-
-      if (bpError) throw bpError;
-      if (!bp) {
-        return response.status(404).json({
-          error: {
-            code: 'NOT_FOUND',
-            details: {},
-            message: 'Blueprint not found.',
-          },
-        });
-      }
-      config = bp.configuration as BlueprintConfiguration;
-    } else if (parsedBody.data.configuration) {
-      config = parsedBody.data.configuration;
-    } else {
-      // Default balanced configuration
-      config = {
-        bloom: {
-          analyze: 30,
-          apply: 25,
-          create: 5,
-          evaluate: 15,
-          remember: 10,
-          understand: 15,
-        },
-        difficulty: {
-          easy: 20,
-          hard: 30,
-          medium: 50,
-        },
-        duplicate_policy: 'PREVENT',
-        model_name:
-          parsedBody.data.model_name ||
-          (parsedBody.data.model_provider === 'gemini'
-            ? env.GEMINI_MODEL || 'gemini-flash-lite-latest'
-            : env.OLLAMA_MODEL || 'mistral:latest'),
-        model_provider:
-          parsedBody.data.model_provider || 'ollama',
-        question_count: 10,
-        styles: {
-          analytical: 40,
-          conceptual: 20,
-          scenario: 40,
-        },
-        temperature: 0.15,
-        topics: {},
-        types: {
-          long_answer: 20,
-          mcq: 50,
-          short_answer: 30,
-        },
-      };
-    }
-
-    const effectiveProvider =
-      parsedBody.data.model_provider ||
-      config.model_provider ||
-      'ollama';
-
-    if (effectiveProvider === 'gemini' && !env.GEMINI_API_KEY) {
-      return response.status(400).json({
-        error: {
-          code: 'CONFIGURATION_ERROR',
-          details: {},
-          message:
-            'Gemini provider requested but GEMINI_API_KEY is not configured on the server.',
-        },
-      });
-    }
-
-    if (effectiveProvider === 'groq' && !env.GROQ_API_KEY) {
-      return response.status(400).json({
-        error: {
-          code: 'CONFIGURATION_ERROR',
-          details: {},
-          message:
-            'Groq provider requested but GROQ_API_KEY is not configured on the server.',
-        },
-      });
-    }
-
-    const rawModel =
-      parsedBody.data.model_name && parsedBody.data.model_name !== 'llama3'
-        ? parsedBody.data.model_name
-        : config.model_name && config.model_name !== 'llama3'
-          ? config.model_name
-          : effectiveProvider === 'gemini'
-            ? env.GEMINI_MODEL || 'gemini-flash-lite-latest'
-            : effectiveProvider === 'groq'
-              ? env.GROQ_MODEL || 'llama-3.3-70b-versatile'
-              : env.OLLAMA_MODEL || 'mistral:latest';
-
-    const effectiveModel =
-      effectiveProvider === 'ollama' ? normalizeModelTag(rawModel) : rawModel;
-
-    config.model_provider = effectiveProvider;
-    config.model_name = effectiveModel;
-
-    const requestedCount = config.question_count || 10;
-
-    // Create the generation run
     const { data: run, error: runError } = await client
       .from('generation_runs')
       .insert({
         blueprint_id: blueprintId,
         blueprint_snapshot: config,
-        created_by: authReq.authUser.id,
+        created_by: authUser.id,
         duplicate_policy: config.duplicate_policy || 'PREVENT',
         model_name: effectiveModel,
         model_provider: effectiveProvider,
-        project_id: parsedProjectId.data,
+        project_id: projectId,
         requested_count: requestedCount,
         status: 'QUEUED',
       })
-      .select('*')
+      .select('id')
       .single();
 
     if (runError) throw runError;
 
-    // Obtain backend-only service-role client for detached background execution.
-    // This decouples long-running model inference (which can take 20-30+ minutes)
-    // from the user's ephemeral browser access token (JWT), preventing PGRST303 expiration.
     let backgroundClient;
     try {
       backgroundClient = createSupabaseAdminClient();
@@ -231,23 +101,20 @@ generationRunsRouter.post('/', async (request, response, next) => {
         })
         .eq('id', run.id);
 
-      return response.status(500).json({
-        error: {
-          code: 'CONFIGURATION_ERROR',
-          details: {},
-          message:
-            'Background persistence cannot be initialized: SUPABASE_SERVICE_ROLE_KEY is missing or invalid on the server.',
-        },
-      });
+      return sendError(
+        response,
+        500,
+        'CONFIGURATION_ERROR',
+        'Background persistence cannot be initialized: SUPABASE_SERVICE_ROLE_KEY is missing or invalid on the server.',
+      );
     }
 
-    // Kick off background execution asynchronously using the backend service-role client
     void executeGenerationRun({
       blueprint: config,
       client: backgroundClient,
-      projectId: parsedProjectId.data,
+      projectId,
       runId: run.id,
-      userId: authReq.authUser.id,
+      userId: authUser.id,
     }).catch(async (err) => {
       console.error(
         `[GenerationRun] Background run ${run.id} encountered error:`,
@@ -256,14 +123,12 @@ generationRunsRouter.post('/', async (request, response, next) => {
       try {
         const errorMsg = err instanceof Error ? err.message : String(err);
 
-        // Inspect current database run state to preserve partial progress and NEEDS_REVIEW
         const { data: currentRun } = await backgroundClient
           .from('generation_runs')
           .select('status, accepted_count')
           .eq('id', run.id)
           .maybeSingle();
 
-        // If the run has already been terminalized as COMPLETED or NEEDS_REVIEW, do not overwrite status
         if (
           currentRun?.status === 'COMPLETED' ||
           currentRun?.status === 'NEEDS_REVIEW'
@@ -271,7 +136,6 @@ generationRunsRouter.post('/', async (request, response, next) => {
           return;
         }
 
-        // If some questions were accepted before the failure occurred, mark as NEEDS_REVIEW instead of FAILED
         const terminalStatus =
           currentRun?.accepted_count && currentRun.accepted_count > 0
             ? 'NEEDS_REVIEW'
@@ -311,26 +175,24 @@ generationRunsRouter.post('/', async (request, response, next) => {
  * GET /api/v1/projects/:projectId/generation-runs
  */
 generationRunsRouter.get('/', async (request, response, next) => {
-  const { projectId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  if (!parsedProjectId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  if (!projectId) {
+    return sendValidationError(response, 'Invalid project ID format.');
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const { data: runs, error } = await client
       .from('generation_runs')
-      .select('*')
-      .eq('project_id', parsedProjectId.data)
+      .select(GENERATION_RUN_LIST_FIELDS)
+      .eq('project_id', projectId)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
@@ -347,59 +209,54 @@ generationRunsRouter.get('/', async (request, response, next) => {
  * GET /api/v1/projects/:projectId/generation-runs/:runId
  */
 generationRunsRouter.get('/:runId', async (request, response, next) => {
-  const { projectId, runId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  const parsedRunId = uuidSchema.safeParse(runId);
-  if (!parsedProjectId.success || !parsedRunId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project or run ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  const runId = parseParamUuid(request, 'runId');
+  if (!projectId || !runId) {
+    return sendValidationError(response, 'Invalid project or run ID format.');
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
 
     const { data: run, error } = await client
       .from('generation_runs')
-      .select('*')
-      .eq('id', parsedRunId.data)
-      .eq('project_id', parsedProjectId.data)
+      .select(GENERATION_RUN_DETAIL_FIELDS)
+      .eq('id', runId)
+      .eq('project_id', projectId)
       .maybeSingle();
 
     if (error) throw error;
     if (!run) {
-      return response.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          details: {},
-          message: 'Generation run not found.',
-        },
-      });
+      return sendNotFound(response, 'Generation run not found.');
     }
 
-    // Fetch plan item completion count
-    const { count: completedPlanItems } = await client
-      .from('generation_plan_items')
-      .select('*', { count: 'exact', head: true })
-      .eq('generation_run_id', parsedRunId.data)
-      .eq('status', 'COMPLETED');
+    const [completedRes, totalRes] = await Promise.all([
+      client
+        .from('generation_plan_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId)
+        .eq('status', 'COMPLETED'),
+      client
+        .from('generation_plan_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId),
+    ]);
 
-    const { count: totalPlanItems } = await client
-      .from('generation_plan_items')
-      .select('*', { count: 'exact', head: true })
-      .eq('generation_run_id', parsedRunId.data);
+    if (completedRes.error) throw completedRes.error;
+    if (totalRes.error) throw totalRes.error;
 
     return response.json({
       data: {
         ...run,
         progress: {
-          completed_plan_items: completedPlanItems ?? run.accepted_count,
-          total_plan_items: totalPlanItems ?? run.requested_count,
+          completed_plan_items: completedRes.count ?? run.accepted_count,
+          total_plan_items: totalRes.count ?? run.requested_count,
         },
       },
     });
@@ -412,22 +269,33 @@ generationRunsRouter.get('/:runId', async (request, response, next) => {
  * GET /api/v1/projects/:projectId/generation-runs/:runId/plan
  */
 generationRunsRouter.get('/:runId/plan', async (request, response, next) => {
-  const { projectId, runId } = getParams(request);
-  const parsedProjectId = uuidSchema.safeParse(projectId);
-  const parsedRunId = uuidSchema.safeParse(runId);
-  if (!parsedProjectId.success || !parsedRunId.success) {
-    return response.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        details: {},
-        message: 'Invalid project or run ID format.',
-      },
-    });
+  const projectId = parseParamUuid(request, 'projectId');
+  const runId = parseParamUuid(request, 'runId');
+  if (!projectId || !runId) {
+    return sendValidationError(response, 'Invalid project or run ID format.');
   }
 
   try {
-    const authReq = request as unknown as AuthenticatedRequest;
-    const client = createSupabaseUserClient(authReq.accessToken);
+    const { accessToken, authUser } = getAuthContext(request);
+    const client = createSupabaseUserClient(accessToken);
+
+    const project = await ensureProjectAccess(client, projectId, authUser.id);
+    if (!project) {
+      return sendNotFound(response, 'Project not found or archived.');
+    }
+
+    // Verify generation run belongs to this project
+    const { data: run, error: runErr } = await client
+      .from('generation_runs')
+      .select('id')
+      .eq('id', runId)
+      .eq('project_id', projectId)
+      .maybeSingle();
+
+    if (runErr) throw runErr;
+    if (!run) {
+      return sendNotFound(response, 'Generation run not found.');
+    }
 
     const { data: items, error } = await client
       .from('generation_plan_items')
@@ -444,7 +312,7 @@ generationRunsRouter.get('/:runId/plan', async (request, response, next) => {
         question_styles (slug, name)
       `,
       )
-      .eq('generation_run_id', parsedRunId.data)
+      .eq('generation_run_id', runId)
       .order('sequence_number', { ascending: true });
 
     if (error) throw error;
@@ -463,22 +331,20 @@ generationRunsRouter.get('/:runId/plan', async (request, response, next) => {
 generationRunsRouter.get(
   '/:runId/questions',
   async (request, response, next) => {
-    const { projectId, runId } = getParams(request);
-    const parsedProjectId = uuidSchema.safeParse(projectId);
-    const parsedRunId = uuidSchema.safeParse(runId);
-    if (!parsedProjectId.success || !parsedRunId.success) {
-      return response.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          details: {},
-          message: 'Invalid project or run ID format.',
-        },
-      });
+    const projectId = parseParamUuid(request, 'projectId');
+    const runId = parseParamUuid(request, 'runId');
+    if (!projectId || !runId) {
+      return sendValidationError(response, 'Invalid project or run ID format.');
     }
 
     try {
-      const authReq = request as unknown as AuthenticatedRequest;
-      const client = createSupabaseUserClient(authReq.accessToken);
+      const { accessToken, authUser } = getAuthContext(request);
+      const client = createSupabaseUserClient(accessToken);
+
+      const project = await ensureProjectAccess(client, projectId, authUser.id);
+      if (!project) {
+        return sendNotFound(response, 'Project not found or archived.');
+      }
 
       const { data: questions, error } = await client
         .from('questions')
@@ -512,8 +378,9 @@ generationRunsRouter.get(
         )
       `,
         )
-        .eq('generation_run_id', parsedRunId.data)
-        .eq('project_id', parsedProjectId.data)
+        .eq('generation_run_id', runId)
+        .eq('project_id', projectId)
+        .is('archived_at', null)
         .not('current_version_id', 'is', null)
         .order('sort_order', { ascending: true });
 

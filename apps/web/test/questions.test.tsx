@@ -1,10 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import {
-  demoQuestions,
-  ProjectQuestionsPage,
-} from '../src/app/pages/ProjectQuestionsPage';
+import { ProjectQuestionsPage } from '../src/app/pages/ProjectQuestionsPage';
+import { demoQuestions } from './fixtures/questions';
 
 function renderQuestionsPage(
   initialQuestions = demoQuestions,
@@ -15,9 +13,7 @@ function renderQuestionsPage(
     <BrowserRouter>
       <Routes>
         <Route
-          element={
-            <ProjectQuestionsPage initialQuestions={initialQuestions} />
-          }
+          element={<ProjectQuestionsPage initialQuestions={initialQuestions} />}
           path="/app/projects/:projectId/questions"
         />
       </Routes>
@@ -31,9 +27,7 @@ describe('ProjectQuestionsPage', () => {
 
     expect(screen.getAllByText('Question Review').length).toBeGreaterThan(0);
     expect(screen.getByText('Workspaces')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Questions Synthesized/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Questions Synthesized/i)).toBeInTheDocument();
     expect(screen.getByText(/100% Grounded/i)).toBeInTheDocument();
 
     // Check pipeline tabs
@@ -55,9 +49,7 @@ describe('ProjectQuestionsPage', () => {
     expect(screen.getByText('Accepted')).toBeInTheDocument();
     expect(screen.getByText('Curriculum Module')).toBeInTheDocument();
     expect(screen.getByText('Cognitive Level (Bloom)')).toBeInTheDocument();
-    expect(
-      screen.getAllByText('Difficulty Rating').length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('Difficulty Rating').length).toBeGreaterThan(0);
 
     // Column B List Feed
     expect(screen.getByText(/Questions Found/i)).toBeInTheDocument();
@@ -68,8 +60,12 @@ describe('ProjectQuestionsPage', () => {
     expect(
       screen.getByText('Question Stem & Pedagogical Rationale'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Show Answer/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Show Grounding/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Show Answer/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Show Grounding/i }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText('Automated 3-Point Validation Ledger'),
     ).not.toBeInTheDocument();
@@ -84,23 +80,31 @@ describe('ProjectQuestionsPage', () => {
     expect(
       screen.queryByText('Grounding Evidence & PDF Citation'),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/Cosine Semantic Similarity/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Cosine Semantic Similarity/i),
+    ).not.toBeInTheDocument();
 
     // Toggle Show Answer
     const showAnswerBtn = screen.getByRole('button', { name: /Show Answer/i });
     fireEvent.click(showAnswerBtn);
 
     expect(screen.getByText('CORRECT ANSWER')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Hide Answer/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Hide Answer/i }),
+    ).toBeInTheDocument();
 
     // Toggle Show Grounding
-    const showGroundingBtn = screen.getByRole('button', { name: /Show Grounding/i });
+    const showGroundingBtn = screen.getByRole('button', {
+      name: /Show Grounding/i,
+    });
     fireEvent.click(showGroundingBtn);
 
     expect(
       screen.getByText('Grounding Evidence & PDF Citation'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Hide Grounding/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Hide Grounding/i }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Page 14/i)).toBeInTheDocument();
     expect(screen.getByText(/#chk-092/i)).toBeInTheDocument();
 
@@ -139,7 +143,9 @@ describe('ProjectQuestionsPage', () => {
     expect(
       screen.getByText('Edit Question Stem & Distractors'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Save as New Immutable Version')).toBeInTheDocument();
+    expect(
+      screen.getByText('Save as New Immutable Version'),
+    ).toBeInTheDocument();
 
     // Click cancel
     const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
@@ -154,21 +160,19 @@ describe('ProjectQuestionsPage', () => {
     renderQuestionsPage();
 
     // Question #01 is available by default
-    const regenBtn = screen.getByRole('button', { name: /Regenerate in Place/i });
+    const regenBtn = screen.getByRole('button', {
+      name: /Regenerate in Place/i,
+    });
     expect(regenBtn).toBeInTheDocument();
     fireEvent.click(regenBtn);
 
     // Tweak drawer should open
-    expect(
-      screen.getByText('Targeted Regeneration'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Targeted Regeneration')).toBeInTheDocument();
     expect(
       screen.getByText('Target Cognitive Level (Bloom)'),
     ).toBeInTheDocument();
     expect(screen.getByText('Difficulty Calibration')).toBeInTheDocument();
-    expect(
-      screen.getByText('AI Inference Engine & Model'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('AI Inference Engine & Model')).toBeInTheDocument();
     expect(
       screen.getByText('Instructor Direction (Optional Prompt Tweak)'),
     ).toBeInTheDocument();
@@ -180,9 +184,7 @@ describe('ProjectQuestionsPage', () => {
     const closeBtn = screen.getByRole('button', { name: /Close drawer/i });
     fireEvent.click(closeBtn);
 
-    expect(
-      screen.queryByText('Targeted Regeneration'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Targeted Regeneration')).not.toBeInTheDocument();
   });
 
   it('locks accepted questions from mutation and shows locked badge instead of regenerate button', () => {
@@ -219,7 +221,9 @@ describe('ProjectQuestionsPage', () => {
       screen.getByText('Bulk Regenerate Selected Questions'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/questions will be automatically preserved without alteration/i),
+      screen.getByText(
+        /questions will be automatically preserved without alteration/i,
+      ),
     ).toBeInTheDocument();
 
     // Close bulk modal
@@ -231,4 +235,3 @@ describe('ProjectQuestionsPage', () => {
     ).not.toBeInTheDocument();
   });
 });
-

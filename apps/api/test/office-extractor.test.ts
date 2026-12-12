@@ -15,10 +15,12 @@ function crc32(buf: Buffer): number {
       crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
     }
   }
-  return (~crc) >>> 0;
+  return ~crc >>> 0;
 }
 
-function createZipBuffer(files: { filename: string; content: string }[]): Buffer {
+function createZipBuffer(
+  files: { filename: string; content: string }[],
+): Buffer {
   const localChunks: Buffer[] = [];
   const cdChunks: Buffer[] = [];
   let currentOffset = 0;

@@ -4,322 +4,27 @@ import {
   type PyqAnalysisPattern,
 } from '@groundq/contracts';
 import { getAIProvider } from '../ai/providers/ai-provider.js';
+import { HttpError } from '../lib/http-error.js';
+import { safeParseJson, stripMarkdownCodeFence } from '../lib/json-utils.js';
+import {
+  clearPyqPatternCache,
+  getCachedPyqPattern,
+  invalidatePyqCache,
+  setCachedPyqPattern,
+} from './pyq/cache.js';
+import {
+  normalizePercentages,
+  parsePyqHeuristically,
+} from './pyq/heuristic-parser.js';
 
-// In-memory pattern cache to accelerate repeated requests and Generation Studio preset lookups
-const pyqPatternCache = new Map<string, PyqAnalysisPattern>();
-
-export function getCachedPyqPattern(resourceId: string): PyqAnalysisPattern | undefined {
-  return pyqPatternCache.get(resourceId);
-}
-
-export function setCachedPyqPattern(resourceId: string, pattern: PyqAnalysisPattern): void {
-  pyqPatternCache.set(resourceId, pattern);
-}
-
-export function clearPyqPatternCache(): void {
-  pyqPatternCache.clear();
-}
-
-/**
- * Normalizes a record of numbers so the values sum exactly or approximately to 100%.
- */
-function normalizePercentages<T extends Record<string, number>>(
-  dist: T,
-  defaults: T,
-): T {
-  const entries = Object.entries(dist);
-  const sum = entries.reduce((acc, [, val]) => acc + (typeof val === 'number' && !isNaN(val) ? Math.max(0, val) : 0), 0);
-  
-  if (sum <= 0) {
-    return { ...defaults };
-  }
-
-  const result: Record<string, number> = {};
-  let runningTotal = 0;
-  const keys = Object.keys(dist);
-
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i]!;
-    if (i === keys.length - 1) {
-      // Last item gets remainder to ensure sum equals 100
-      result[key] = Math.max(0, 100 - runningTotal);
-    } else {
-      const share = Math.round(((dist[key] || 0) / sum) * 100);
-      result[key] = share;
-      runningTotal += share;
-    }
-  }
-
-  return result as T;
-}
-
-/**
- * Deterministic heuristic rule-based analyzer for previous year question papers.
- * Evaluates question numbering, marks tags, Bloom action verbs, and format structures.
- */
-export function parsePyqHeuristically(
-  fullText: string,
-  resourceId: string,
-  resourceName: string,
-): PyqAnalysisPattern {
-  const lines = fullText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-
-  // 1. Detect question counts using numbering patterns
-  // Examples: "Q1.", "1.", "Question 1:", "Part A", etc.
-  const questionMatches = fullText.match(
-    /(?:^|\n)\s*(?:Q(?:uestion)?\s*\.?\s*(\d+)|(\d+)[.)])\s+/gi,
-  ) || [];
-  const detectedCount = Math.max(questionMatches.length, 10);
-
-  // 2. Detect marks allocations
-  // First check for explicit paper total marks in header
-  const headerTotalMatch = fullText.match(
-    /(?:maximum|max\.?|total)\s*marks?\s*[:=-]?\s*(\d+)/i,
-  );
-  let totalMarks = headerTotalMatch
-    ? parseInt(headerTotalMatch[1] || '0', 10)
-    : 0;
-
-  if (totalMarks === 0) {
-    // Sum from question-specific mark tags: e.g. "[10 marks]", "(5 M)"
-    const markMatches = [
-      ...fullText.matchAll(
-        /(?:^|\n)[^\n]*?(?:\[|\()(\d+)\s*(?:m|marks?|pts?|points?)(?:\]|\))\s*$/gim,
-      ),
-    ];
-    for (const m of markMatches) {
-      const val = parseInt(m[1] || '0', 10);
-      if (val > 0 && val <= 50) {
-        totalMarks += val;
-      }
-    }
-  }
-
-  if (totalMarks === 0) {
-    totalMarks = detectedCount * 4; // realistic academic default
-  }
-
-  // 3. Detect Question Formats
-  // MCQs: check for options (a), (b), (c), (d) or A., B., C., D.
-  const mcqOptionMatches =
-    fullText.match(/(?:^|\n)\s*(?:\([a-d]\)|[a-d]\))\s+[^\n]+/gi) || [];
-  const estimatedMcqCount = Math.floor(mcqOptionMatches.length / 4);
-
-  // Short vs Long based on marks or length
-  const perQuestionMarks = [
-    ...fullText.matchAll(
-      /(?:\[|\()(\d+)\s*(?:m|marks?|pts?|points?)(?:\]|\))/gi,
-    ),
-  ];
-  let shortCount = 0;
-  let longCount = 0;
-  for (const m of perQuestionMarks) {
-    const val = parseInt(m[1] || '0', 10);
-    if (val >= 10 && val <= 50) longCount++;
-    else if (val >= 2 && val < 10) shortCount++;
-  }
-
-  const rawFormat = {
-    long_answer: Math.max(longCount, 2),
-    mcq: Math.max(estimatedMcqCount, 4),
-    short_answer: Math.max(shortCount, 4),
-  };
-
-  const formatDistribution = normalizePercentages(rawFormat, {
-    long_answer: 20,
-    mcq: 50,
-    short_answer: 30,
-  });
-
-  // 4. Detect Bloom Taxonomy levels via pedagogical action verbs
-  const textLower = fullText.toLowerCase();
-
-  const countOccurrences = (words: string[]): number => {
-    let count = 0;
-    for (const w of words) {
-      const regex = new RegExp(`\\b${w}\\b`, 'gi');
-      const matches = textLower.match(regex);
-      if (matches) count += matches.length;
-    }
-    return count;
-  };
-
-  const rememberCount = countOccurrences([
-    'define',
-    'state',
-    'list',
-    'name',
-    'identify',
-    'recall',
-    'what is',
-  ]);
-  const understandCount = countOccurrences([
-    'explain',
-    'describe',
-    'discuss',
-    'summarize',
-    'distinguish',
-    'classify',
-    'clarify',
-  ]);
-  const applyCount = countOccurrences([
-    'calculate',
-    'compute',
-    'implement',
-    'solve',
-    'demonstrate',
-    'determine',
-    'apply',
-  ]);
-  const analyzeCount = countOccurrences([
-    'analyze',
-    'compare',
-    'contrast',
-    'derive',
-    'differentiate',
-    'investigate',
-    'examine',
-  ]);
-  const evaluateCount = countOccurrences([
-    'evaluate',
-    'justify',
-    'critique',
-    'assess',
-    'verify',
-    'defend',
-    'appraise',
-  ]);
-  const createCount = countOccurrences([
-    'design',
-    'synthesize',
-    'formulate',
-    'construct',
-    'propose',
-    'create',
-    'develop',
-  ]);
-
-  const rawBloom = {
-    analyze: Math.max(analyzeCount, 3),
-    apply: Math.max(applyCount, 3),
-    create: Math.max(createCount, 1),
-    evaluate: Math.max(evaluateCount, 1),
-    remember: Math.max(rememberCount, 2),
-    understand: Math.max(understandCount, 2),
-  };
-
-  const bloomDistribution = normalizePercentages(rawBloom, {
-    analyze: 30,
-    apply: 25,
-    create: 5,
-    evaluate: 15,
-    remember: 10,
-    understand: 15,
-  });
-
-  // 5. Detect Difficulty Distribution (based on Bloom cognitive weights)
-  const easyWeight = bloomDistribution.remember + bloomDistribution.understand * 0.5;
-  const mediumWeight =
-    bloomDistribution.apply +
-    bloomDistribution.understand * 0.5 +
-    bloomDistribution.analyze * 0.4;
-  const hardWeight =
-    bloomDistribution.analyze * 0.6 +
-    bloomDistribution.evaluate +
-    bloomDistribution.create;
-
-  const difficultyDistribution = normalizePercentages(
-    {
-      easy: Math.round(easyWeight),
-      hard: Math.round(hardWeight),
-      medium: Math.round(mediumWeight),
-    },
-    { easy: 20, hard: 30, medium: 50 },
-  );
-
-  // 6. Detect Topic Frequency and Themes
-  // Search for prominent capitalised noun phrases or syllabus terms
-  const themeCandidates = new Set<string>();
-  const topicWeights: Record<string, number> = {};
-
-  for (const line of lines) {
-    if (
-      line.length > 5 &&
-      line.length < 80 &&
-      /^[A-Z][A-Za-z0-9\s,&:-]+$/.test(line) &&
-      !line.toLowerCase().includes('page') &&
-      !line.toLowerCase().includes('university') &&
-      !line.toLowerCase().includes('time') &&
-      !line.toLowerCase().includes('marks') &&
-      !line.toLowerCase().includes('question')
-    ) {
-      themeCandidates.add(line);
-    }
-  }
-
-  const themesArray = Array.from(themeCandidates).slice(0, 5);
-  if (themesArray.length === 0) {
-    themesArray.push(
-      'Core Theoretical Foundations',
-      'System Architecture & Mechanisms',
-      'Analytical Proofs & Computational Problem Solving',
-    );
-  }
-
-  // Build balanced topic distribution from themes
-  const topicCount = themesArray.length;
-  themesArray.forEach((theme, idx) => {
-    topicWeights[theme] = Math.round(100 / topicCount) + (idx === 0 ? 100 % topicCount : 0);
-  });
-
-  // 7. Structural Section Breakdown (Part A, Part B, Part C)
-  const sectionHeaders = lines.filter((l) =>
-    /^(?:part|section|module)\s+[a-z0-9]+/i.test(l),
-  );
-
-  const sections =
-    sectionHeaders.length > 0
-      ? sectionHeaders.slice(0, 4).map((title, idx) => ({
-          format: idx === 0 ? 'MCQ / Objective' : idx === 1 ? 'Short Answer' : 'Long Answer / Analytical',
-          marks_per_question: idx === 0 ? 2 : idx === 1 ? 5 : 10,
-          question_count: Math.round(detectedCount / sectionHeaders.length),
-          title,
-        }))
-      : [
-          {
-            format: 'Objective & Short Recall',
-            marks_per_question: 2,
-            question_count: Math.round(detectedCount * 0.4),
-            title: 'Section I: Foundational Concepts',
-          },
-          {
-            format: 'Analytical & Problem Solving',
-            marks_per_question: 6,
-            question_count: Math.round(detectedCount * 0.4),
-            title: 'Section II: Applied Analysis',
-          },
-          {
-            format: 'Comprehensive Design & Proofs',
-            marks_per_question: 12,
-            question_count: Math.round(detectedCount * 0.2),
-            title: 'Section III: Synthesis & Design',
-          },
-        ];
-
-  return {
-    analyzed_at: new Date().toISOString(),
-    bloom_distribution: bloomDistribution,
-    detected_marks_total: Math.max(totalMarks, 50),
-    difficulty_distribution: difficultyDistribution,
-    format_distribution: formatDistribution,
-    recurring_themes: themesArray,
-    resource_id: resourceId,
-    resource_name: resourceName,
-    sections,
-    topic_distribution: topicWeights,
-    total_detected_questions: detectedCount,
-  };
-}
+export {
+  clearPyqPatternCache,
+  getCachedPyqPattern,
+  invalidatePyqCache,
+  normalizePercentages,
+  parsePyqHeuristically,
+  setCachedPyqPattern,
+};
 
 export interface AnalyzePyqOptions {
   client: SupabaseClient;
@@ -331,30 +36,37 @@ export interface AnalyzePyqOptions {
 
 /**
  * Analyzes a Previous Year Question (PYQ) paper using Dual-Engine AI with deterministic heuristic fallback.
- * Strictly verifies project ownership and resource validity.
+ * Strictly verifies project ownership BEFORE consulting the in-memory cache.
  */
 export async function analyzePyqPattern(
   options: AnalyzePyqOptions,
 ): Promise<PyqAnalysisPattern> {
   const { client, projectId, resourceId, provider, model } = options;
 
-  // 1. Check in-memory cache
-  const cached = getCachedPyqPattern(resourceId);
-  if (cached) {
-    return cached;
-  }
-
-  // 2. Verify resource belongs to project and is in READY state
+  // 1. ALWAYS verify resource belongs to project and is unarchived BEFORE touching cache
   const { data: resource, error: resError } = await client
     .from('resources')
     .select('id, original_filename, resource_kind, status, project_id')
     .eq('id', resourceId)
     .eq('project_id', projectId)
     .is('archived_at', null)
-    .single();
+    .maybeSingle();
 
-  if (resError || !resource) {
-    throw new Error('Resource not found or does not belong to this project.');
+  if (resError) {
+    throw resError;
+  }
+  if (!resource) {
+    throw new HttpError(
+      404,
+      'NOT_FOUND',
+      'Resource not found or does not belong to this project.',
+    );
+  }
+
+  // 2. Check project-scoped in-memory cache
+  const cached = getCachedPyqPattern(resourceId, projectId);
+  if (cached) {
+    return cached;
   }
 
   // 3. Fetch resource chunks from Supabase
@@ -365,11 +77,15 @@ export async function analyzePyqPattern(
     .order('chunk_index', { ascending: true });
 
   if (chunksError) {
-    throw new Error(`Failed to retrieve resource chunks: ${chunksError.message}`);
+    throw new Error(
+      `Failed to retrieve resource chunks: ${chunksError.message}`,
+    );
   }
 
   if (!chunks || chunks.length === 0) {
-    throw new Error(
+    throw new HttpError(
+      400,
+      'RESOURCE_NOT_READY',
       'No text chunks found for this resource. Ensure the resource processing run has completed successfully.',
     );
   }
@@ -450,66 +166,78 @@ Important Rules:
       timeoutMs: 30000,
     });
 
-    const cleaned = rawResponse
-      .replace(/```json/gi, '')
-      .replace(/```/g, '')
-      .trim();
+    const cleaned = stripMarkdownCodeFence(rawResponse);
+    const parsedJson = safeParseJson(cleaned);
+    if (!parsedJson) {
+      throw new Error('Malformed JSON returned by PYQ AI analyzer');
+    }
 
-    const parsedJson = JSON.parse(cleaned);
-
-    // Validate and normalize percentage distributions
     const bloomNormalized = normalizePercentages(
-      parsedJson.bloom_distribution ?? {},
+      (parsedJson.bloom_distribution as Record<string, number>) ?? {},
       fallbackPattern.bloom_distribution,
     );
     const formatNormalized = normalizePercentages(
-      parsedJson.format_distribution ?? {},
+      (parsedJson.format_distribution as Record<string, number>) ?? {},
       fallbackPattern.format_distribution,
     );
     const difficultyNormalized = normalizePercentages(
-      parsedJson.difficulty_distribution ?? {},
+      (parsedJson.difficulty_distribution as Record<string, number>) ?? {},
       fallbackPattern.difficulty_distribution,
     );
-    const topicNormalized = normalizePercentages(
-      parsedJson.topic_distribution ?? {},
-      fallbackPattern.topic_distribution,
-    );
+    const rawTopicDist = parsedJson.topic_distribution as
+      Record<string, number> | undefined;
+    const topicNormalized =
+      rawTopicDist && Object.keys(rawTopicDist).length > 0
+        ? normalizePercentages(rawTopicDist, rawTopicDist)
+        : fallbackPattern.topic_distribution;
 
-    const pattern: PyqAnalysisPattern = {
+    const candidatePattern: PyqAnalysisPattern = {
       analyzed_at: new Date().toISOString(),
       bloom_distribution: bloomNormalized,
       detected_marks_total:
-        typeof parsedJson.detected_marks_total === 'number' && parsedJson.detected_marks_total > 0
+        typeof parsedJson.detected_marks_total === 'number' &&
+        parsedJson.detected_marks_total > 0
           ? parsedJson.detected_marks_total
           : fallbackPattern.detected_marks_total,
       difficulty_distribution: difficultyNormalized,
       format_distribution: formatNormalized,
-      recurring_themes: Array.isArray(parsedJson.recurring_themes) && parsedJson.recurring_themes.length > 0
-        ? parsedJson.recurring_themes.map((t: unknown) => String(t).trim()).filter(Boolean)
-        : fallbackPattern.recurring_themes,
+      recurring_themes:
+        Array.isArray(parsedJson.recurring_themes) &&
+        parsedJson.recurring_themes.length > 0
+          ? parsedJson.recurring_themes
+              .map((t: unknown) => String(t).trim())
+              .filter(Boolean)
+          : fallbackPattern.recurring_themes,
       resource_id: resourceId,
       resource_name: resource.original_filename,
-      sections: Array.isArray(parsedJson.sections) && parsedJson.sections.length > 0
-        ? parsedJson.sections.map((s: Record<string, unknown>) => ({
-            format: String(s.format || 'Mixed'),
-            marks_per_question: Number(s.marks_per_question) || 5,
-            question_count: Number(s.question_count) || 5,
-            title: String(s.title || 'General Section'),
-          }))
-        : fallbackPattern.sections,
+      sections:
+        Array.isArray(parsedJson.sections) && parsedJson.sections.length > 0
+          ? parsedJson.sections.map((s: Record<string, unknown>) => ({
+              format: String(s.format || 'Mixed'),
+              marks_per_question: Number(s.marks_per_question) || 5,
+              question_count: Math.max(
+                0,
+                Math.round(Number(s.question_count) || 5),
+              ),
+              title: String(s.title || 'General Section'),
+            }))
+          : fallbackPattern.sections,
       topic_distribution: topicNormalized,
       total_detected_questions:
-        typeof parsedJson.total_detected_questions === 'number' && parsedJson.total_detected_questions > 0
-          ? parsedJson.total_detected_questions
+        typeof parsedJson.total_detected_questions === 'number' &&
+        parsedJson.total_detected_questions > 0
+          ? Math.round(parsedJson.total_detected_questions)
           : fallbackPattern.total_detected_questions,
     };
 
-    // Cache the analyzed pattern
-    setCachedPyqPattern(resourceId, pattern);
+    const validated = pyqAnalysisPatternSchema.safeParse(candidatePattern);
+    const pattern = validated.success ? validated.data : fallbackPattern;
 
-    // Persist pattern into resource_processing_runs metadata if a run exists
+    setCachedPyqPattern(resourceId, pattern, projectId);
+
+    // Persist pattern into latest resource_processing_runs metadata if a run exists
     try {
-      const { data: latestRun } = await client
+      const { data: latestRun, error: latestRunErr } = await client
         .from('resource_processing_runs')
         .select('id, metadata')
         .eq('resource_id', resourceId)
@@ -517,9 +245,10 @@ Important Rules:
         .limit(1)
         .maybeSingle();
 
-      if (latestRun) {
-        const existingMeta = (latestRun.metadata as Record<string, unknown>) || {};
-        await client
+      if (!latestRunErr && latestRun) {
+        const existingMeta =
+          (latestRun.metadata as Record<string, unknown>) || {};
+        const { error: metaErr } = await client
           .from('resource_processing_runs')
           .update({
             metadata: {
@@ -528,6 +257,13 @@ Important Rules:
             },
           })
           .eq('id', latestRun.id);
+
+        if (metaErr) {
+          console.warn(
+            `[PyqAnalyzer] Failed to persist pattern metadata for run ${latestRun.id}:`,
+            metaErr.message,
+          );
+        }
       }
     } catch {
       // Non-fatal metadata update
@@ -535,21 +271,21 @@ Important Rules:
 
     return pattern;
   } catch {
-    // If AI fails or returns malformed response, safely fallback to heuristic pattern
-    setCachedPyqPattern(resourceId, fallbackPattern);
+    setCachedPyqPattern(resourceId, fallbackPattern, projectId);
     return fallbackPattern;
   }
 }
 
 /**
  * Lists all analyzed PYQ patterns for a given project.
+ * Batches DB queries (no N+1) and uses cached/persisted patterns or fast heuristics
+ * without triggering slow LLM calls inside GET requests.
  */
 export async function listProjectPyqPatterns(
   client: SupabaseClient,
   projectId: string,
 ): Promise<PyqAnalysisPattern[]> {
-  // Query all READY PYQ resources in the project
-  const { data: pyqResources } = await client
+  const { data: pyqResources, error: resError } = await client
     .from('resources')
     .select('id, original_filename, resource_kind, status')
     .eq('project_id', projectId)
@@ -557,51 +293,104 @@ export async function listProjectPyqPatterns(
     .eq('status', 'READY')
     .is('archived_at', null);
 
+  if (resError) {
+    throw resError;
+  }
   if (!pyqResources || pyqResources.length === 0) {
     return [];
   }
 
-  const results: PyqAnalysisPattern[] = [];
+  const patternByResourceId = new Map<string, PyqAnalysisPattern>();
+  const uncachedResources: typeof pyqResources = [];
 
   for (const res of pyqResources) {
-    const cached = getCachedPyqPattern(res.id);
+    const cached = getCachedPyqPattern(res.id, projectId);
     if (cached) {
-      results.push(cached);
-      continue;
-    }
-
-    // Check if stored in resource_processing_runs metadata
-    const { data: run } = await client
-      .from('resource_processing_runs')
-      .select('id, metadata')
-      .eq('resource_id', res.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (run?.metadata && (run.metadata as Record<string, unknown>).pyq_pattern) {
-      const parsed = pyqAnalysisPatternSchema.safeParse(
-        (run.metadata as Record<string, unknown>).pyq_pattern,
-      );
-      if (parsed.success) {
-        setCachedPyqPattern(res.id, parsed.data);
-        results.push(parsed.data);
-        continue;
-      }
-    }
-
-    // Otherwise analyze on the fly
-    try {
-      const analyzed = await analyzePyqPattern({
-        client,
-        projectId,
-        resourceId: res.id,
-      });
-      results.push(analyzed);
-    } catch {
-      // Skip failed analysis
+      patternByResourceId.set(res.id, cached);
+    } else {
+      uncachedResources.push(res);
     }
   }
 
-  return results;
+  if (uncachedResources.length > 0) {
+    const uncachedIds = uncachedResources.map((r) => r.id);
+
+    // Batch-fetch processing runs for all uncached PYQ resources in a single query
+    const { data: runs, error: runsError } = await client
+      .from('resource_processing_runs')
+      .select('id, resource_id, metadata, created_at')
+      .in('resource_id', uncachedIds)
+      .order('created_at', { ascending: false });
+
+    if (runsError) {
+      throw runsError;
+    }
+
+    const latestRunByResource = new Map<
+      string,
+      { id: string; metadata: Record<string, unknown> | null }
+    >();
+    for (const run of runs ?? []) {
+      if (!latestRunByResource.has(run.resource_id)) {
+        latestRunByResource.set(run.resource_id, {
+          id: run.id,
+          metadata: (run.metadata as Record<string, unknown> | null) ?? null,
+        });
+      }
+    }
+
+    const needsHeuristicResources: typeof pyqResources = [];
+    for (const res of uncachedResources) {
+      const latestRun = latestRunByResource.get(res.id);
+      const storedPattern = latestRun?.metadata?.pyq_pattern;
+      if (storedPattern) {
+        const parsed = pyqAnalysisPatternSchema.safeParse(storedPattern);
+        if (parsed.success) {
+          setCachedPyqPattern(res.id, parsed.data, projectId);
+          patternByResourceId.set(res.id, parsed.data);
+          continue;
+        }
+      }
+      needsHeuristicResources.push(res);
+    }
+
+    // For unanalyzed PYQ resources, compute fast deterministic heuristics in one batched chunk fetch (no slow LLM inside GET)
+    if (needsHeuristicResources.length > 0) {
+      const heuristicIds = needsHeuristicResources.map((r) => r.id);
+      const { data: chunks, error: chunksError } = await client
+        .from('resource_chunks')
+        .select('resource_id, chunk_index, text')
+        .in('resource_id', heuristicIds)
+        .order('chunk_index', { ascending: true });
+
+      if (chunksError) {
+        throw chunksError;
+      }
+
+      const textByResource = new Map<string, string[]>();
+      for (const chunk of chunks ?? []) {
+        const list = textByResource.get(chunk.resource_id) ?? [];
+        const trimmed = chunk.text.trim();
+        if (trimmed) list.push(trimmed);
+        textByResource.set(chunk.resource_id, list);
+      }
+
+      for (const res of needsHeuristicResources) {
+        const parts = textByResource.get(res.id);
+        if (!parts || parts.length === 0) continue;
+        const fullText = parts.join('\n\n').slice(0, 50000);
+        const heuristic = parsePyqHeuristically(
+          fullText,
+          res.id,
+          res.original_filename,
+        );
+        setCachedPyqPattern(res.id, heuristic, projectId);
+        patternByResourceId.set(res.id, heuristic);
+      }
+    }
+  }
+
+  return pyqResources
+    .map((r) => patternByResourceId.get(r.id))
+    .filter((p): p is PyqAnalysisPattern => Boolean(p));
 }

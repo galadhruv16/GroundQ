@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { getSupabaseClient } from '../../lib/supabase';
+import { useAuthSession } from '../../hooks/useAuthSession';
 
 interface AuthGuardProps {
   children: ReactNode;
@@ -8,48 +8,16 @@ interface AuthGuardProps {
 
 /**
  * Route guard that requires an active Supabase authentication session.
- * If the user is unauthenticated, redirects them to /sign-in and preserves the return URL.
+ * Redirects unauthenticated users to /sign-in while preserving pathname and query string.
  */
 export function ProtectedRoute({ children }: AuthGuardProps) {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const { isAuthenticated, isLoading } = useAuthSession();
   const location = useLocation();
 
-  useEffect(() => {
-    let mounted = true;
-
-    const checkAuth = async () => {
-      try {
-        const { data } = await getSupabaseClient().auth.getSession();
-        if (mounted) {
-          setIsAuthenticated(Boolean(data.session));
-        }
-      } catch {
-        if (mounted) {
-          setIsAuthenticated(false);
-        }
-      }
-    };
-
-    void checkAuth();
-
-    const {
-      data: { subscription },
-    } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
-      if (mounted) {
-        setIsAuthenticated(Boolean(session));
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  if (isAuthenticated === null) {
+  if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface">
-        <div className="flex items-center gap-2 text-on-surface-variant font-body-sm">
+        <div className="flex items-center gap-2 text-on-surface-variant text-body-sm">
           <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
           <span>Loading workspace…</span>
         </div>
@@ -58,10 +26,11 @@ export function ProtectedRoute({ children }: AuthGuardProps) {
   }
 
   if (!isAuthenticated) {
+    const returnUrl = `${location.pathname}${location.search}`;
     return (
       <Navigate
         replace
-        to={`/sign-in?redirectTo=${encodeURIComponent(location.pathname)}`}
+        to={`/sign-in?redirectTo=${encodeURIComponent(returnUrl)}`}
       />
     );
   }
@@ -71,44 +40,12 @@ export function ProtectedRoute({ children }: AuthGuardProps) {
 
 /**
  * Route guard for public guest routes (Sign in, Sign up, Forgot Password).
- * If the user already has an active session, redirects them to /app.
+ * Redirects authenticated users directly to /app.
  */
 export function GuestRoute({ children }: AuthGuardProps) {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const { isAuthenticated, isLoading } = useAuthSession();
 
-  useEffect(() => {
-    let mounted = true;
-
-    const checkAuth = async () => {
-      try {
-        const { data } = await getSupabaseClient().auth.getSession();
-        if (mounted) {
-          setIsAuthenticated(Boolean(data.session));
-        }
-      } catch {
-        if (mounted) {
-          setIsAuthenticated(false);
-        }
-      }
-    };
-
-    void checkAuth();
-
-    const {
-      data: { subscription },
-    } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
-      if (mounted) {
-        setIsAuthenticated(Boolean(session));
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  if (isAuthenticated === null) {
+  if (isLoading) {
     return null;
   }
 
