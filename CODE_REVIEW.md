@@ -26,14 +26,14 @@ GroundQ has a strong, well-modularized foundation: clean `pnpm` workspace bounda
 
 Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside **Course Notes (`STUDY_MATERIAL`)**:
 
-| Pipeline Step | Current Status | Verified Evidence |
-| :--- | :---: | :--- |
-| **1. Upload files** | **Partial** | Works for digital `.pdf`/`.docx`/`.pptx`. **Broken** for `.doc`/`.ppt` (UI & Zod allow them, Storage migration `202612120001` rejects them leaving orphaned `UPLOADING` rows — `REV-012`). Bucket `resources` has no per-user RLS (`REV-001`). |
-| **2. Process & embed** | **Working (Unsafe on Reprocess)** | Digital extraction + `page-sliding-v1` chunking + local Ollama `nomic-embed-text:latest` (768-d) work. Reprocessing deletes `resource_chunks` (`resource-processor.ts:297-306`), cascading `ON DELETE CASCADE` to `question_source_refs` and `chunk_topics` (`REV-009`). |
-| **3. Infer topics from notes + PYQ** | **Broken** | `POST /topics/infer` (`routes/topics.ts:250-264`) does **not** exclude `resource_kind = 'PYQ'` and lacks `.range(0, 9999)` (PostgREST 1,000-row cap). UI defaults to `gemini` and sends uninstalled `qwen2.5:7b` for Ollama (`domain.ts:212`). Re-running inference crashes with Postgres `23505` unique violation (`services/topics/persistence.ts:52-73`). `'operating system'` is blocked in `DISALLOWED_BRANDS` (`text-constants.ts:16`). (`REV-003`, `REV-004`, `REV-015`). |
-| **4. Analyze PYQ pattern** | **Broken** | `GET /pyq-patterns` (`pyq-analyzer.ts:354`) poisons the shared in-memory `pyqPatternCache` with heuristic regex output, so an explicit `POST /analyze-pyq` (`pyq-analyzer.ts:61-64`) returns the cached heuristic without calling the LLM. `timeoutMs: 30000` (`pyq-analyzer.ts:161`) + `num_ctx: 2048` cause local Ollama PYQ analysis to fail/truncate and silently return heuristic output. `heuristic-parser.ts:144-148` fabricates `>= 4` MCQs, `>= 4` short answers, and `>= 2` long answers even on single-format papers. Frontend `handleAnalyzePyq` sends no `provider`/`model`. (`REV-002`). |
-| **5. Apply PYQ blueprint to Generation Studio** | **Partial** | `applyPyqPattern` (`useGenerationStudio.ts:171-183`) copies `total_detected_questions` (capped at 25), `bloom_distribution`, `format_distribution`, and `difficulty_distribution`, **but completely drops `topic_distribution`, `recurring_themes`, and `sections`**. `buildActiveTopicMap()` (`useGenerationStudio.ts:517-521`) assigns phantom `25` weight to every selected subtopic, while `chunk_topics` is never linked to parent module IDs. (`REV-002`, `REV-007`). |
-| **6. Generate questions from notes (excluding PYQ)** | **Core Isolation Works / Planning & Gating Broken** | `fetchStudyChunks` (`chunk-selector.ts:20-26`) **correctly excludes `resource_kind = 'PYQ'`** — this invariant holds. However, `selectChunkForTarget` (`chunk-selector.ts:210-278`) prioritizes `unusedStratum` over `unusedMapped` and silently overwrites `target.topicId` with `linkedTopics[0]`, ignoring user/PYQ topic weights (`REV-007`). Furthermore, validation `FAIL` items (`GROUNDING`, `STRUCTURAL`, `MCQ_VALIDITY`) are persisted without retry/rejection (`REV-005`). |
+| Pipeline Step                                        |                   Current Status                    | Verified Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| :--------------------------------------------------- | :-------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Upload files**                                  |                     **Partial**                     | Works for digital `.pdf`/`.docx`/`.pptx`. **Broken** for `.doc`/`.ppt` (UI & Zod allow them, Storage migration `202612120001` rejects them leaving orphaned `UPLOADING` rows — `REV-012`). Bucket `resources` has no per-user RLS (`REV-001`).                                                                                                                                                                                                                                                                                                                                                         |
+| **2. Process & embed**                               |          **Working (Unsafe on Reprocess)**          | Digital extraction + `page-sliding-v1` chunking + local Ollama `nomic-embed-text:latest` (768-d) work. Reprocessing deletes `resource_chunks` (`resource-processor.ts:297-306`), cascading `ON DELETE CASCADE` to `question_source_refs` and `chunk_topics` (`REV-009`).                                                                                                                                                                                                                                                                                                                               |
+| **3. Infer topics from notes + PYQ**                 |                     **Broken**                      | `POST /topics/infer` (`routes/topics.ts:250-264`) does **not** exclude `resource_kind = 'PYQ'` and lacks `.range(0, 9999)` (PostgREST 1,000-row cap). UI defaults to `gemini` and sends uninstalled `qwen2.5:7b` for Ollama (`domain.ts:212`). Re-running inference crashes with Postgres `23505` unique violation (`services/topics/persistence.ts:52-73`). `'operating system'` is blocked in `DISALLOWED_BRANDS` (`text-constants.ts:16`). (`REV-003`, `REV-004`, `REV-015`).                                                                                                                       |
+| **4. Analyze PYQ pattern**                           |                     **Broken**                      | `GET /pyq-patterns` (`pyq-analyzer.ts:354`) poisons the shared in-memory `pyqPatternCache` with heuristic regex output, so an explicit `POST /analyze-pyq` (`pyq-analyzer.ts:61-64`) returns the cached heuristic without calling the LLM. `timeoutMs: 30000` (`pyq-analyzer.ts:161`) + `num_ctx: 2048` cause local Ollama PYQ analysis to fail/truncate and silently return heuristic output. `heuristic-parser.ts:144-148` fabricates `>= 4` MCQs, `>= 4` short answers, and `>= 2` long answers even on single-format papers. Frontend `handleAnalyzePyq` sends no `provider`/`model`. (`REV-002`). |
+| **5. Apply PYQ blueprint to Generation Studio**      |                     **Partial**                     | `applyPyqPattern` (`useGenerationStudio.ts:171-183`) copies `total_detected_questions` (capped at 25), `bloom_distribution`, `format_distribution`, and `difficulty_distribution`, **but completely drops `topic_distribution`, `recurring_themes`, and `sections`**. `buildActiveTopicMap()` (`useGenerationStudio.ts:517-521`) assigns phantom `25` weight to every selected subtopic, while `chunk_topics` is never linked to parent module IDs. (`REV-002`, `REV-007`).                                                                                                                            |
+| **6. Generate questions from notes (excluding PYQ)** | **Core Isolation Works / Planning & Gating Broken** | `fetchStudyChunks` (`chunk-selector.ts:20-26`) **correctly excludes `resource_kind = 'PYQ'`** — this invariant holds. However, `selectChunkForTarget` (`chunk-selector.ts:210-278`) prioritizes `unusedStratum` over `unusedMapped` and silently overwrites `target.topicId` with `linkedTopics[0]`, ignoring user/PYQ topic weights (`REV-007`). Furthermore, validation `FAIL` items (`GROUNDING`, `STRUCTURAL`, `MCQ_VALIDITY`) are persisted without retry/rejection (`REV-005`).                                                                                                                  |
 
 ---
 
@@ -81,19 +81,19 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 
 ### 4.1 Document-by-Document Alignment Summary
 
-| Document | Alignment | Key Gaps / Outdated Items |
-| :--- | :---: | :--- |
-| `docs/PRD.md` | Mostly aligned | Lists UI features not yet built (topic rename/edit/move/reorder, question version viewer, question archive UI, custom preset edit/archive, true Variant B option shuffle). |
-| `docs/SYSTEM_DESIGN.md` | Mostly aligned | Matches modular monolith and triple-engine layout; documents `match_resource_chunks` and `v1.2.0` checks, but omits current gaps (`topics/infer` not excluding PYQs, validator not gating persistence). |
-| `docs/DATABASE_DESIGN.md` | Contradiction | States there is no `supabase/seed.sql` (line 40), whereas `supabase/seed.sql` exists as a placeholder stub. Notes `generation_attempts` is reserved/unused. Storage RLS claim relies on API-only enforcement while `storage.objects` allows any authenticated user cross-tenant access (`REV-001`). |
-| `docs/API_SPEC.md` | Mostly aligned | Matches implemented Express endpoints; `analyze-pyq` ignores `provider`/`model` from frontend caller, and `blueprints`/`presets` mutations lack UI callers. |
-| `docs/HANDOVER_GUIDE.md` | Minor drift | Uses `VITE_API_URL` (matches `.env.example`), whereas `SYSTEM_DESIGN.md` lists `VITE_API_BASE_URL` (code supports both). |
-| `docs/DEPLOYMENT_GUIDE.md` | Aligned with warning | Correctly notes Ollama requirement; `render.yaml` and `vercel.json` align. |
-| `docs/ABLATION_RESULTS_DEFENSE_README.md` | Stale refs | References `PRD §28` (no longer exists; PRD ends at §25). Notes Review-II numbers are external to `benchmark-ablation.ts`, which is good transparency, but cites distractor cosine-band as future work while `research_paper.tex` claims it as implemented. |
-| `docs/decisions/ADR-001` | Partially outdated | Top note amends it to local-first triple-engine, but the body still describes Gemini-default / `qwen2.5:7b` as the active decision. |
-| `docs/decisions/ADR-002` | Aligned | Accurately describes `v1.2.0` multi-gate validator and `pgvector` RPC; needs update once `TASK-05` adds retry/rejection gating and distractor cosine-band checks. |
-| `docs/research_paper.tex` | Out of sync | Cites `Qwen-2.5-7B`/`LLaMA-3-8B`, $19.4\text{s/item}$ latency, atomic zero-temp entailment gate, distractor cosine-band filter ($0.35\text{–}0.80$), and $R_{\max}=2$ rejection loop — none match the current repo. |
-| `README.md` | Aligned | Accurate overview and setup instructions. |
+| Document                                  |      Alignment       | Key Gaps / Outdated Items                                                                                                                                                                                                                                                                           |
+| :---------------------------------------- | :------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/PRD.md`                             |    Mostly aligned    | Lists UI features not yet built (topic rename/edit/move/reorder, question version viewer, question archive UI, custom preset edit/archive, true Variant B option shuffle).                                                                                                                          |
+| `docs/SYSTEM_DESIGN.md`                   |    Mostly aligned    | Matches modular monolith and triple-engine layout; documents `match_resource_chunks` and `v1.2.0` checks, but omits current gaps (`topics/infer` not excluding PYQs, validator not gating persistence).                                                                                             |
+| `docs/DATABASE_DESIGN.md`                 |    Contradiction     | States there is no `supabase/seed.sql` (line 40), whereas `supabase/seed.sql` exists as a placeholder stub. Notes `generation_attempts` is reserved/unused. Storage RLS claim relies on API-only enforcement while `storage.objects` allows any authenticated user cross-tenant access (`REV-001`). |
+| `docs/API_SPEC.md`                        |    Mostly aligned    | Matches implemented Express endpoints; `analyze-pyq` ignores `provider`/`model` from frontend caller, and `blueprints`/`presets` mutations lack UI callers.                                                                                                                                         |
+| `docs/HANDOVER_GUIDE.md`                  |     Minor drift      | Uses `VITE_API_URL` (matches `.env.example`), whereas `SYSTEM_DESIGN.md` lists `VITE_API_BASE_URL` (code supports both).                                                                                                                                                                            |
+| `docs/DEPLOYMENT_GUIDE.md`                | Aligned with warning | Correctly notes Ollama requirement; `render.yaml` and `vercel.json` align.                                                                                                                                                                                                                          |
+| `docs/ABLATION_RESULTS_DEFENSE_README.md` |      Stale refs      | References `PRD §28` (no longer exists; PRD ends at §25). Notes Review-II numbers are external to `benchmark-ablation.ts`, which is good transparency, but cites distractor cosine-band as future work while `research_paper.tex` claims it as implemented.                                         |
+| `docs/decisions/ADR-001`                  |  Partially outdated  | Top note amends it to local-first triple-engine, but the body still describes Gemini-default / `qwen2.5:7b` as the active decision.                                                                                                                                                                 |
+| `docs/decisions/ADR-002`                  |       Aligned        | Accurately describes `v1.2.0` multi-gate validator and `pgvector` RPC; needs update once `TASK-05` adds retry/rejection gating and distractor cosine-band checks.                                                                                                                                   |
+| `docs/research_paper.tex`                 |     Out of sync      | Cites `Qwen-2.5-7B`/`LLaMA-3-8B`, $19.4\text{s/item}$ latency, atomic zero-temp entailment gate, distractor cosine-band filter ($0.35\text{–}0.80$), and $R_{\max}=2$ rejection loop — none match the current repo.                                                                                 |
+| `README.md`                               |       Aligned        | Accurate overview and setup instructions.                                                                                                                                                                                                                                                           |
 
 ### 4.2 Outdated Items to Remove or Update
 
@@ -130,6 +130,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 ### Critical
 
 #### `REV-001` — Cross-tenant Supabase Storage read, upload, and overwrite exposure
+
 - **Severity:** Critical | **Confidence:** High
 - **Location:** `supabase/migrations/202610120001_storage_bucket_setup.sql:36-50` (related: `apps/api/src/routes/resources/upload.ts:49-53`)
 - **Evidence:** `storage.objects` policies `"Allow authenticated uploads to resources"`, `"Allow authenticated selects to resources"`, and `"Allow authenticated updates to resources"` check only `bucket_id = 'resources'`, with no owner or project-path check.
@@ -143,6 +144,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 ### High
 
 #### `REV-002` — PYQ analysis cache poisoning, timeout truncation, fake MCQ floors, and dropped blueprint mapping
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/services/pyq-analyzer.ts:61-64, 161, 354`; `apps/api/src/services/pyq/heuristic-parser.ts:144-148`; `apps/web/src/features/resources/useProjectResources.ts:382-409`; `apps/web/src/features/generation/useGenerationStudio.ts:171-183`
 - **Evidence:**
@@ -156,6 +158,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit + route tests verifying `GET /pyq-patterns` does not poison `POST /analyze-pyq`, descriptive-only papers yield `mcq: 0`, and `applyPyqPattern` updates matched topic weights and surfaces themes.
 
 #### `REV-003` — Topic inference leaks PYQ chunks, truncates at 1,000 rows, crashes on re-run (`23505`), and skips parent `chunk_topics`
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/routes/topics.ts:250-264`; `apps/api/src/services/topics/persistence.ts:52-73, 132-139`
 - **Evidence:**
@@ -168,6 +171,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit tests verifying PYQ exclusion, >1,000-chunk retrieval pagination, idempotent second inference run without `23505`, and parent chunk mapping.
 
 #### `REV-004` — Frontend defaults to `gemini`, sends uninstalled `qwen2.5:7b` for Ollama, and hides `is_fallback`
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/web/src/types/domain.ts:192-215`; `apps/web/src/features/resources/useProjectResources.ts:162-163, 411-434`; `apps/web/src/features/topics/useProjectTopics.ts:68-69, 240-272`
 - **Evidence:** `INFERENCE_ENGINE_OPTIONS` orders `gemini` first and hardcodes Ollama's model as `'qwen2.5:7b'`. Both `useProjectResources` and `useProjectTopics` initialize `inferProvider` to `'gemini'` (contradicting local-first default in `PRD`/`AGENTS.md`) and discard `is_fallback` / `fallback_reason` from `POST /topics/infer`.
@@ -177,6 +181,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Component tests verifying default provider is `'ollama'`, model sent is `'mistral:latest'`, and `is_fallback: true` renders a visible fallback notice.
 
 #### `REV-005` — Multi-gate validator `FAIL` verdicts never trigger retry or rejection
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/services/question-generator.ts:494-567`; `apps/api/src/services/generation/regenerator.ts:300-353`
 - **Evidence:** Both `executeGenerationRun` and `regenerateQuestionInPlace` call `validateQuestionCandidate`, inspect `duplicate.maxSimilarity >= 0.82` **only**, and immediately persist candidates even when `validationSummary.overallResult === 'FAIL'` due to `GROUNDING`, `STRUCTURAL`, or `MCQ_VALIDITY` failures.
@@ -186,6 +191,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit tests verifying a candidate failing `MCQ_VALIDITY` or `GROUNDING` triggers retry with feedback and is rejected (not persisted) if it still fails after `R_max = 2`.
 
 #### `REV-006` — Local Ollama context truncation (`num_ctx: 2048`), tiny excerpts (`550`/`280`), high temp, and missing Bloom rubrics
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/ai/providers/ollama-provider.ts:80`; `apps/api/src/services/question-generator.ts:449-456`; `apps/api/src/services/generation/synthesizer.ts:357-387`
 - **Evidence:**
@@ -198,6 +204,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit tests verifying prompt builder includes Bloom-level verbs/criteria, `OllamaProvider` sizes `num_ctx >= 4096`, and local excerpts are not truncated to 280 chars on attempt 2.
 
 #### `REV-007` — Stratum sampling overrides user/PYQ topic weights and silently rewrites `target.topicId`
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/services/generation/chunk-selector.ts:210-278`; `apps/web/src/features/generation/useGenerationStudio.ts:517-521`
 - **Evidence:**
@@ -209,6 +216,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit tests verifying weighted `target.topicId` selects its mapped chunks over unrelated strata and is never silently reassigned.
 
 #### `REV-008` — Research paper claims and `benchmark-ablation.ts` do not match the implementation
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `docs/research_paper.tex`; `apps/api/src/scripts/benchmark-ablation.ts:1-330`; `docs/ABLATION_RESULTS_DEFENSE_README.md`
 - **Evidence:** `research_paper.tex` reports `Qwen-2.5-7B-Instruct` / `LLaMA-3-8B-Instruct`, `19.4s/item` latency, zero-temp atomic entailment verification, distractor cosine-band filtering ($0.35 \le \cos \le 0.80$), and $R_{\max}=2$ rejection gating across $N=200$/stage. Meanwhile, `benchmark-ablation.ts` runs only 5 hardcoded samples with `useEmbeddings = false` by default (causing near-duplicate `A0` stems to report `0%` duplicate rate) and cannot execute stages $A_0$–$A_4$ cleanly against live or dataset inputs.
@@ -218,6 +226,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** `benchmark:ablation` accurately detects the near-duplicate `A0` stems (`> 0%` duplicate rate), supports `--stage A0|A1|A2|A3|A4`, and writes reproducible JSON summary output.
 
 #### `REV-009` — Reprocessing a resource destroys historical `question_source_refs` and `chunk_topics` via `ON DELETE CASCADE`
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/services/resource-processor.ts:297-306` (schema: `supabase/migrations/202610110002_resource_chunks.sql`, `202610120002_generation_and_questions.sql`)
 - **Evidence:** `processResourcePipeline` runs `DELETE FROM resource_chunks WHERE resource_id = ...` before inserting the new batch. Both `question_source_refs.chunk_id` and `chunk_topics.chunk_id` declare `ON DELETE CASCADE`.
@@ -227,6 +236,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit test confirming reprocessing keeps `question_source_refs`-referenced chunks intact (or blocks deletion of referenced chunks) while switching active retrieval to the latest `processing_run_id`.
 
 #### `REV-010` — Overly permissive CORS wildcard for `*.vercel.app` with `credentials: true`
+
 - **Severity:** High | **Confidence:** High
 - **Location:** `apps/api/src/app.ts:7-32`
 - **Evidence:** When `WEB_ORIGIN` ends in `.vercel.app`, `isAllowedOrigin` accepts **any** `https://*.vercel.app` origin (and unconditionally accepts any `localhost`/`127.0.0.1` port) while enabling `credentials: true`.
@@ -240,6 +250,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 ### Medium
 
 #### `REV-011` — Export Studio Answer Key question numbering mismatches Student Paper; Variant B omits option shuffle
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `apps/web/src/features/export/export-serializers.ts:103-147`; `apps/web/src/features/export/AnswerKeyPreview.tsx:76-101`; `apps/web/src/features/export/useExportStudio.ts:158-163`
 - **Evidence:** Student Paper groups MCQs into Section A and subjective items into Section B, numbering sequentially `Q1..Qn`. Both `AnswerKeyPreview` and `buildWordHtml` (answer-key mode) iterate `includedQuestions` in raw unsorted order, so Q numbers diverge whenever MCQs and subjective items are interleaved. `shuffleVariantB` only calls `[...list].reverse()`, never shuffling MCQ option order.
@@ -249,6 +260,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Vitest tests verifying Student Paper and Answer Key share identical `Q#` ordering for interleaved inputs, and Variant B deterministically shuffles MCQ options while keeping the Answer Key letter pointing to the correct option text.
 
 #### `REV-012` — Upload contracts & UI accept `.doc`/`.ppt`/images rejected by Storage; dead Vision OCR badges remain
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `packages/contracts/src/resources/index.ts:46-84`; `apps/web/src/features/resources/UploadResourceModal.tsx:29, 108`; `apps/web/src/features/resources/useProjectResources.ts:29`; `apps/web/src/features/resources/ResourcesTable.tsx:65-70, 121-139`
 - **Evidence:** Contracts allow `doc`, `ppt`, `png`, `jpg`, `jpeg`, `webp`; UI file picker accepts `.doc,.ppt`. Migration `202612120001_security_and_indexes_hardening.sql:9-13` restricts Storage bucket `resources` to PDF, DOCX, and PPTX only. Upload fails midway leaving an orphaned `UPLOADING` row. `ResourcesTable` still contains dead `VISION OCR` / `IMAGE` badge logic.
@@ -258,6 +270,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Contracts test rejects `.doc`/`.ppt`/`.png` uploads; UI modal shows only PDF/DOCX/PPTX.
 
 #### `REV-013` — Semantic conflict in `generation_runs.accepted_count` and `review_count`
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `apps/api/src/services/generation/persistence.ts:28-57`; `apps/api/src/services/question-generator.ts:598-602, 650-655, 976-983`
 - **Evidence:** During generation, `question-generator.ts` writes `accepted_count = generatedQuestions.length` and `review_count = planTargets.length - generatedQuestions.length`. After any status update or regeneration, `updateRunCounters` overwrites `accepted_count` with `COUNT(status = 'ACCEPTED')` and `review_count` with `COUNT(status = 'AVAILABLE')`.
@@ -267,6 +280,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit test confirming changing a question's status does not contradict the run's generation completion badge (`5/5` generated vs `1` curated).
 
 #### `REV-014` — Non-atomic version pointer, unordered `validation_runs`, and spurious `duplicate_matches` inserts
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `apps/api/src/services/generation/persistence.ts:154-184`; `apps/api/src/routes/questions/queries.ts:53-67`; `apps/api/src/services/validation/persistence.ts:55-68`
 - **Evidence:**
@@ -279,6 +293,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit tests verifying `current_version_id` is updated after options insert, `NOT_DUPLICATE` items produce no `duplicate_matches` insert, and revalidation shows the latest run.
 
 #### `REV-015` — `'operating system'` is listed in `DISALLOWED_BRANDS`
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `apps/api/src/lib/text-constants.ts:16`
 - **Evidence:** `'operating system'` appears inside `DISALLOWED_BRANDS`, which is used by `topic-inferencer.ts` and `extractive-fallback.ts` to filter out software brands.
@@ -288,6 +303,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Unit test confirming `topic-inferencer` / `extractive-fallback` preserves `"Operating System"` while still rejecting `"Microsoft Word"`.
 
 #### `REV-016` — Practice Studio ignores subjective `freeResponseAnswers` in progress and scorecard
+
 - **Severity:** Medium | **Confidence:** High
 - **Location:** `apps/web/src/features/practice/usePracticeSession.ts:390-393`; `apps/web/src/features/practice/practice-utils.ts:81-118`
 - **Evidence:** `answeredCount` checks only `selectedAnswers[q.id]` (MCQs), and `evaluatePracticeAttempt` assigns `4` marks to every question including subjective items and scores them `0` because they lack `question_options`.
@@ -297,6 +313,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 - **Acceptance Test:** Vitest test verifying mixed MCQ + Short Answer session computes accurate answered count and scores percentage solely over auto-gradable MCQs while reporting subjective count for self-review.
 
 #### `REV-017` — Missing PRD-promised UI flows and dead UI controls
+
 - **Severity:** Medium | **Confidence:** Medium
 - **Location:** `apps/web/src/features/topics/AddTopicDrawer.tsx:136-195`; `apps/web/src/features/generation/QualityInvariantsSection.tsx:59-72`; `apps/web/src/features/resources/useProjectResources.ts:467-478`; `apps/web/src/features/questions/QuestionInspectorPane.tsx`
 - **Evidence:**
@@ -311,6 +328,7 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 ### Low
 
 #### `REV-018` — Documentation, config, placeholder, and minor concurrency drift
+
 - **Severity:** Low | **Confidence:** High
 - **Location:** `supabase/seed.sql:1-2`; `apps/api/src/ai/providers/gemini-provider.ts:130-175`; `apps/api/src/routes/resources/processing.ts:131-151`; `apps/web/src/features/generation/TopicTargetsSection.tsx:136`; `apps/web/src/features/export/ExamPaperPreview.tsx:62-75, 293-305`; `docs/ABLATION_RESULTS_DEFENSE_README.md`; `docs/decisions/ADR-001`
 - **Evidence:**
@@ -328,23 +346,25 @@ Below is the exact trace of uploading **Previous Year Papers (`PYQ`)** alongside
 
 ## 6. Verification Checks Executed
 
-| Check | Command | Result | Duration |
-| :--- | :--- | :---: | :---: |
-| Format Check | `corepack pnpm format:check` | **PASS** (exit 0) | 6.1s |
-| Lint | `corepack pnpm lint` | **PASS** (exit 0) | 12.6s |
-| Typecheck | `corepack pnpm typecheck` | **PASS** (exit 0) | 20.1s |
-| Unit / Component Tests | `corepack pnpm test` (`@groundq/contracts`, `@groundq/api`, `@groundq/web`) | **PASS** (exit 0) | 44.2s |
-| Production Build | `corepack pnpm build` | **PASS** (exit 0) | 40.8s |
-| Playwright E2E | `corepack pnpm test:e2e` | **PASS** (4/4 passed) | 46.5s |
-| Ablation CLI | `corepack pnpm benchmark:ablation` | **PASS** (exit 0; exposed A0 `0%` dup bug) | 2.0s |
-| Live Local Ollama Probes | Direct `node` invocation of `synthesizeQuestionItem` + `validateQuestionCandidate` | **TIMEOUT / STALL** (`phi3:latest` stalled 120s; `mistral:latest` >150s on CPU) | — |
+| Check                    | Command                                                                            |                                     Result                                      | Duration |
+| :----------------------- | :--------------------------------------------------------------------------------- | :-----------------------------------------------------------------------------: | :------: |
+| Format Check             | `corepack pnpm format:check`                                                       |                                **PASS** (exit 0)                                |   6.1s   |
+| Lint                     | `corepack pnpm lint`                                                               |                                **PASS** (exit 0)                                |  12.6s   |
+| Typecheck                | `corepack pnpm typecheck`                                                          |                                **PASS** (exit 0)                                |  20.1s   |
+| Unit / Component Tests   | `corepack pnpm test` (`@groundq/contracts`, `@groundq/api`, `@groundq/web`)        |                                **PASS** (exit 0)                                |  44.2s   |
+| Production Build         | `corepack pnpm build`                                                              |                                **PASS** (exit 0)                                |  40.8s   |
+| Playwright E2E           | `corepack pnpm test:e2e`                                                           |                              **PASS** (4/4 passed)                              |  46.5s   |
+| Ablation CLI             | `corepack pnpm benchmark:ablation`                                                 |                   **PASS** (exit 0; exposed A0 `0%` dup bug)                    |   2.0s   |
+| Live Local Ollama Probes | Direct `node` invocation of `synthesizeQuestionItem` + `validateQuestionCandidate` | **TIMEOUT / STALL** (`phi3:latest` stalled 120s; `mistral:latest` >150s on CPU) |    —     |
 
 ### Checks Not Run & Limitations
+
 - No live Supabase PostgreSQL/Storage write tests were executed (read-only audit).
 - No live Gemini or Groq API calls were executed (no external side effects or token spend during review).
 - Live Ollama `phi3:latest` 120s stall occurred after cancelling a prior 6-item probe, so residual CPU load from Ollama may have contributed to latency.
 
 ### Codebase Strengths
+
 - Clean modular decomposition across `apps/api/src/services/*` and `apps/web/src/features/*`.
 - Strong `public.*` PostgreSQL RLS and server-side `ensureProjectAccess` checks on project routes.
 - Deterministic LCG MCQ shuffling and LIFO JSON structural repair.

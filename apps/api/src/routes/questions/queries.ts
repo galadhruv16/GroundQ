@@ -94,7 +94,7 @@ function escapeIlikePattern(input: string): string {
   return input.replace(/[%_\\]/g, (char) => `\\${char}`);
 }
 
-function sortValidationRunsDesc<T extends { current_version?: unknown }>(
+export function sortValidationRunsDesc<T extends { current_version?: unknown }>(
   question: T,
 ): T {
   const cv = question.current_version as

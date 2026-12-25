@@ -1,16 +1,20 @@
 # TASK-06 — Fix Persistence Atomicity, Safe Reprocessing & Run Counter Semantics
 
 ## 1. Task ID and title
+
 `TASK-06` — Fix Persistence Atomicity, Safe Reprocessing & Run Counter Semantics (`REV-009`, `REV-013`, `REV-014`, `REV-018`)
 
 ## 2. Objective and expected outcome
+
 Prevent resource reprocessing from cascading deletes into `question_source_refs` and destroying historical citations, make the `PROCESSING` state transition atomic against concurrent double-clicks, eliminate the temporary optionless-MCQ window when setting `current_version_id`, stop inserting `NOT_DUPLICATE` rows into `duplicate_matches`, order nested `validation_runs` newest-first, and fix `updateRunCounters` semantics so curating questions never clobbers generation completion counts.
 
 ## 3. Prerequisites and dependency order
+
 - **Prerequisites:** `TASK-01` (safe Storage keys) and `TASK-05` (updated `chunk-selector.ts` & generator) must be completed first.
 - **Parallel-safe:** No (touches `chunk-selector.ts`, `resource-processor.ts`, and `persistence.ts`).
 
 ## 4. Exact files to inspect and create/modify
+
 - **Modify:** `apps/api/src/services/resource-processor.ts`
 - **Modify:** `apps/api/src/services/generation/chunk-selector.ts`
 - **Modify:** `apps/api/src/services/generation/persistence.ts`
@@ -21,12 +25,13 @@ Prevent resource reprocessing from cascading deletes into `question_source_refs`
 - **Modify:** `apps/api/test/ollama-resilience.test.ts` (or create `apps/api/test/persistence-safety.test.ts`)
 
 ## 5. Existing symbols, contracts, and final design decisions
+
 - **Safe resource reprocessing (`resource-processor.ts` + `chunk-selector.ts`):**
   - Do NOT blindly run `DELETE FROM resource_chunks WHERE resource_id = $1` before inserting new chunks.
   - Step 1: Insert new chunks under the new `processing_run_id = runId` in 50-row batches.
   - Step 2: Query prior chunks for `resource_id` where `processing_run_id !== runId`. Query `question_source_refs` to find which of those old `chunk_id`s are cited by existing questions.
   - Step 3: Delete ONLY the unreferenced old chunks (in batches of 200 IDs), leaving any chunk cited by `question_source_refs` completely intact!
-  - Step 4: Update `fetchStudyChunks` in `chunk-selector.ts` to look up the latest `READY` `processing_run_id` per study resource from `resource_processing_runs`, and filter `resource_chunks` to those active `processing_run_id`s so superseded cited chunks are never used for *new* generations while historical citations remain valid.
+  - Step 4: Update `fetchStudyChunks` in `chunk-selector.ts` to look up the latest `READY` `processing_run_id` per study resource from `resource_processing_runs`, and filter `resource_chunks` to those active `processing_run_id`s so superseded cited chunks are never used for _new_ generations while historical citations remain valid.
 - **Atomic `PROCESSING` guard (`routes/resources/processing.ts`):**
   - Replace the separate `if (resource.status === 'PROCESSING')` check + unconditional update with an atomic conditional update:
     ```ts
@@ -54,6 +59,7 @@ Prevent resource reprocessing from cascading deletes into `question_source_refs`
     - In `GET /generation-runs/:runId` (`routes/generation-runs.ts`), also return `status_counts: { accepted, available, flagged, rejected }` inside the response data object so callers can display curation progress separately from generation progress.
 
 ## 6. Step-by-step implementation instructions
+
 1. Update `apps/api/src/services/resource-processor.ts` to insert new chunks first, identify cited old chunks via `question_source_refs`, and delete only unreferenced prior chunks.
 2. Update `fetchStudyChunks` in `apps/api/src/services/generation/chunk-selector.ts` to filter chunks to each study resource's latest `READY` `processing_run_id`.
 3. Update `handleProcess` in `apps/api/src/routes/resources/processing.ts` to use an atomic `.neq('status', 'PROCESSING')` update returning `409 CONFLICT` if zero rows updated.
@@ -67,18 +73,22 @@ Prevent resource reprocessing from cascading deletes into `question_source_refs`
    - `updateRunCounters` preserves generation completion count (`accepted_count = total non-archived generated`).
 
 ## 7. Edge cases, security constraints, and boundaries
+
 - Do not modify existing SQL migrations.
 - Keep `project_id` filtering on every query.
 - Ensure if chunk insertion fails during reprocess, prior chunks remain completely intact (never deleted!).
 - Do not touch `apps/web/` or `docs/`.
 
 ## 8. Exact tests and verification commands
+
 Run from `D:\QuestionGeneration`:
+
 - `corepack pnpm --filter @groundq/api test`
 - `corepack pnpm --filter @groundq/api typecheck`
 - `corepack pnpm lint`
 
 ## 9. Acceptance criteria
+
 - Reprocessing inserts new chunks before touching old chunks and never deletes chunks cited by `question_source_refs`.
 - `current_version_id` is set only after `question_options` are persisted.
 - `NOT_DUPLICATE` validation outcomes produce zero `duplicate_matches` rows.
@@ -87,4 +97,5 @@ Run from `D:\QuestionGeneration`:
 - All API tests, typecheck, and lint pass with exit code `0`.
 
 ## 10. Required completion note
+
 Append a `TASK-06` section to `IMPLEMENTATION_REPORT.md` with files created/modified, behavior implemented, commands/results, and any deviations or blockers.

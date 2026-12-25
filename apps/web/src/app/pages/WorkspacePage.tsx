@@ -28,9 +28,9 @@ export function WorkspacePage({
         }
         rightSlot={
           <div className="hidden lg:flex items-center gap-2 px-3 py-1 bg-surface-container-high rounded-full border border-surface-variant">
-            <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-secondary" />
             <span className="font-label-sm text-label-sm text-on-surface font-medium">
-              Local Ollama Inference: Online
+              Local-First Engine Ready
             </span>
           </div>
         }

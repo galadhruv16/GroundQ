@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as routeHelpers from '../src/lib/route-helpers.js';
 import * as supabaseLib from '../src/lib/supabase.js';
 import { registerResourceProcessingRoutes } from '../src/routes/resources/processing.js';
+import { registerQuestionVersionRoutes } from '../src/routes/questions/versions.js';
 import {
   persistGeneratedQuestion,
   updateRunCounters,
@@ -354,5 +355,125 @@ describe('TASK-06 persistence safety, atomicity, and run counters', () => {
     expect(res.status).toBe(409);
     expect(res.body.error?.code).toBe('CONFLICT');
     expect(neqCalls).toContainEqual(['status', 'PROCESSING']);
+  });
+
+  it('POST /questions/:id/versions preserves rubric_criteria when omitted and sorts validation_runs descending', async () => {
+    const projectId = '123e4567-e89b-12d3-a456-426614174000';
+    const questionId = '223e4567-e89b-12d3-a456-426614174000';
+    const existingRubric = ['Defines invariant (50%)', 'Proves safety (50%)'];
+    let insertedVersion: Record<string, unknown> | undefined;
+
+    const mockClient = {
+      from: (table: string) => {
+        if (table === 'questions') {
+          return {
+            select: (fields: string) => {
+              if (fields.includes('validation_runs')) {
+                return {
+                  eq: () => ({
+                    single: async () => ({
+                      data: {
+                        current_version: {
+                          rubric_criteria: existingRubric,
+                          validation_runs: [
+                            {
+                              created_at: '2026-12-20T00:00:00.000Z',
+                              id: 'vr-old',
+                              overall_result: 'REVIEW',
+                            },
+                            {
+                              created_at: '2026-12-25T00:00:00.000Z',
+                              id: 'vr-new',
+                              overall_result: 'PASS',
+                            },
+                          ],
+                          version_number: 2,
+                        },
+                        id: questionId,
+                      },
+                      error: null,
+                    }),
+                  }),
+                };
+              }
+              return {
+                eq: () => ({
+                  eq: () => ({
+                    is: () => ({
+                      maybeSingle: async () => ({
+                        data: {
+                          current_version: {
+                            bloom_level_id: 'b-1',
+                            difficulty_level_id: 'd-1',
+                            question_source_refs: [],
+                            question_type_id: 't-1',
+                            rubric_criteria: existingRubric,
+                            style_id: 's-1',
+                            topic_id: 'top-1',
+                            version_number: 1,
+                          },
+                          current_version_id: 'v-1',
+                          id: questionId,
+                        },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              };
+            },
+            update: () => ({
+              eq: () => ({
+                eq: async () => ({ error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'question_versions') {
+          return {
+            insert: (row: Record<string, unknown>) => {
+              insertedVersion = row;
+              return {
+                select: () => ({
+                  single: async () => ({ data: { id: 'v-2' }, error: null }),
+                }),
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+
+    vi.spyOn(routeHelpers, 'getAuthContext').mockReturnValue({
+      accessToken: 'fake-token',
+      authUser: { email: 'user@example.com', id: 'user-1' },
+    });
+    vi.spyOn(routeHelpers, 'ensureProjectAccess').mockResolvedValue({
+      id: projectId,
+    } as never);
+    vi.spyOn(supabaseLib, 'createSupabaseUserClient').mockReturnValue(
+      mockClient as never,
+    );
+
+    const app = express();
+    app.use(express.json());
+    const router = express.Router({ mergeParams: true });
+    registerQuestionVersionRoutes(router);
+    app.use('/api/v1/projects/:projectId/questions', router);
+
+    const res = await request(app)
+      .post(`/api/v1/projects/${projectId}/questions/${questionId}/versions`)
+      .send({
+        question_text: 'Updated question stem preserving rubric.',
+      });
+
+    expect(res.status).toBe(201);
+    expect(insertedVersion?.rubric_criteria).toEqual(existingRubric);
+    expect(
+      res.body.data.current_version.validation_runs.map(
+        (r: { id: string }) => r.id,
+      ),
+    ).toEqual(['vr-new', 'vr-old']);
   });
 });

@@ -6,6 +6,10 @@ import * as supabaseLib from '../src/lib/supabase.js';
 import { DISALLOWED_BRANDS } from '../src/lib/text-constants.js';
 import { topicsRouter } from '../src/routes/topics.js';
 import {
+  buildTopicTree,
+  type TopicRow,
+} from '../src/services/topic-service.js';
+import {
   extractIntelligentModules,
   type InferenceChunk,
 } from '../src/services/topics/extractive-fallback.js';
@@ -392,5 +396,154 @@ describe('TASK-03 notes and PYQ topic inference fixes', () => {
       persistInferredTopics(client as never, projectId, inference, chunks),
     ).resolves.toBeUndefined();
     expect(freshParent?.archived_at).not.toBeNull();
+  });
+
+  it('buildTopicTree deduplicates overlapping chunk_ids shared between parent module and subtopics', () => {
+    const baseTopic = {
+      archived_at: null,
+      created_at: '2026-12-25T00:00:00.000Z',
+      description: null,
+      is_active: true,
+      project_id: 'proj-1',
+      source: 'INFERRED',
+      updated_at: '2026-12-25T00:00:00.000Z',
+    };
+    const topics: TopicRow[] = [
+      {
+        ...baseTopic,
+        id: 'mod-1',
+        name: 'Module 1',
+        parent_id: null,
+        sort_order: 1,
+      },
+      {
+        ...baseTopic,
+        id: 'sub-a',
+        name: 'Subtopic A',
+        parent_id: 'mod-1',
+        sort_order: 1,
+      },
+      {
+        ...baseTopic,
+        id: 'sub-b',
+        name: 'Subtopic B',
+        parent_id: 'mod-1',
+        sort_order: 2,
+      },
+    ];
+    const chunkCounts = { 'mod-1': 2, 'sub-a': 2, 'sub-b': 2 };
+    const topicChunkIds: Record<string, Set<string>> = {
+      'mod-1': new Set(['c1', 'c2']),
+      'sub-a': new Set(['c1', 'c2']),
+      'sub-b': new Set(['c2', 'c3']),
+    };
+
+    const tree = buildTopicTree(topics, chunkCounts, topicChunkIds);
+    expect(tree).toHaveLength(1);
+    expect(tree[0]?.chunk_count).toBe(3);
+    expect(tree[0]?.subtopics.find((s) => s.id === 'sub-a')?.chunk_count).toBe(
+      2,
+    );
+    expect(tree[0]?.subtopics.find((s) => s.id === 'sub-b')?.chunk_count).toBe(
+      2,
+    );
+  });
+
+  it('GET /topics returns deduplicated parent chunk_count when chunk_topics rows overlap', async () => {
+    const projectId = '123e4567-e89b-12d3-a456-426614174000';
+    const baseTopic = {
+      archived_at: null,
+      created_at: '2026-12-25T00:00:00.000Z',
+      description: null,
+      is_active: true,
+      project_id: projectId,
+      source: 'INFERRED',
+      updated_at: '2026-12-25T00:00:00.000Z',
+    };
+    const topicRows = [
+      {
+        ...baseTopic,
+        id: 'mod-1',
+        name: 'Module 1',
+        parent_id: null,
+        sort_order: 1,
+      },
+      {
+        ...baseTopic,
+        id: 'sub-a',
+        name: 'Subtopic A',
+        parent_id: 'mod-1',
+        sort_order: 1,
+      },
+      {
+        ...baseTopic,
+        id: 'sub-b',
+        name: 'Subtopic B',
+        parent_id: 'mod-1',
+        sort_order: 2,
+      },
+    ];
+    const mappings = [
+      { chunk_id: 'c1', topic_id: 'mod-1' },
+      { chunk_id: 'c2', topic_id: 'mod-1' },
+      { chunk_id: 'c1', topic_id: 'sub-a' },
+      { chunk_id: 'c2', topic_id: 'sub-a' },
+      { chunk_id: 'c2', topic_id: 'sub-b' },
+      { chunk_id: 'c3', topic_id: 'sub-b' },
+    ];
+
+    const mockClient = {
+      from: (table: string) => {
+        if (table === 'topics') {
+          const chain = {
+            eq: () => chain,
+            is: () => chain,
+            order: (() => {
+              let orderCount = 0;
+              return () => {
+                orderCount += 1;
+                return orderCount === 2
+                  ? Promise.resolve({ data: topicRows, error: null })
+                  : chain;
+              };
+            })(),
+            select: () => chain,
+          };
+          return chain;
+        }
+        if (table === 'chunk_topics') {
+          return {
+            select: () => ({
+              in: async () => ({ data: mappings, error: null }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      },
+    };
+
+    vi.spyOn(routeHelpers, 'getAuthContext').mockReturnValue({
+      accessToken: 'fake-token',
+      authUser: { email: 'test@example.com', id: 'user-1' },
+    });
+    vi.spyOn(routeHelpers, 'ensureProjectAccess').mockResolvedValue({
+      id: projectId,
+    } as never);
+    vi.spyOn(supabaseLib, 'createSupabaseUserClient').mockReturnValue(
+      mockClient as never,
+    );
+
+    const app = express();
+    app.use('/api/v1/projects/:projectId/topics', topicsRouter);
+
+    const response = await request(app).get(
+      `/api/v1/projects/${projectId}/topics`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toHaveLength(1);
+    expect(response.body.data[0].chunk_count).toBe(3);
+    expect(response.body.data[0].subtopics[0].chunk_count).toBe(2);
+    expect(response.body.data[0].subtopics[1].chunk_count).toBe(2);
   });
 });

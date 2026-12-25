@@ -211,14 +211,19 @@ class GenerationManager {
     this.pollTimers.set(projectId, timer);
   }
 
+  private isRunStillActive(projectId: string, runId: string): boolean {
+    return this.activeRuns.get(projectId)?.runId === runId;
+  }
+
   private async pollOnce(projectId: string, runId: string): Promise<void> {
     if (this.inFlightPolls.has(projectId)) return;
-    const currentRun = this.activeRuns.get(projectId);
-    if (!currentRun || currentRun.runId !== runId) return;
+    if (!this.isRunStillActive(projectId, runId)) return;
 
     this.inFlightPolls.add(projectId);
     try {
       const { data } = await getSupabaseClient().auth.getSession();
+      if (!this.isRunStillActive(projectId, runId)) return;
+
       const token = data.session?.access_token;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -230,6 +235,7 @@ class GenerationManager {
         `${apiBase}/projects/${projectId}/generation-runs/${runId}`,
         { headers },
       );
+      if (!this.isRunStillActive(projectId, runId)) return;
 
       if (!response.ok) {
         if (
@@ -251,6 +257,8 @@ class GenerationManager {
           status: ActiveGenerationStatus;
         };
       };
+      if (!this.isRunStillActive(projectId, runId)) return;
+
       const run = payload.data;
       if (!run) {
         this.schedulePoll(projectId, runId, BASE_POLL_INTERVAL_MS);
@@ -278,7 +286,7 @@ class GenerationManager {
       const statusChanged = prevStatus !== run.status;
       const acceptedChanged = prevAccepted !== nextAccepted;
 
-      let genCount = currentRun.generatedCount;
+      let genCount = this.activeRuns.get(projectId)?.generatedCount ?? 0;
       if (statusChanged || acceptedChanged) {
         genCount = nextAccepted;
         try {
@@ -286,13 +294,16 @@ class GenerationManager {
             `${apiBase}/projects/${projectId}/generation-runs/${runId}/questions`,
             { headers },
           );
+          if (!this.isRunStillActive(projectId, runId)) return;
           if (qRes.ok) {
             const qData = (await qRes.json()) as { data?: unknown[] };
+            if (!this.isRunStillActive(projectId, runId)) return;
             if (Array.isArray(qData.data)) {
               genCount = qData.data.length;
             }
           }
         } catch {
+          if (!this.isRunStillActive(projectId, runId)) return;
           // Fallback to accepted_count
         }
         this.lastKnownAccepted.set(projectId, nextAccepted);
@@ -319,6 +330,7 @@ class GenerationManager {
         this.schedulePoll(projectId, runId, BASE_POLL_INTERVAL_MS);
       }
     } catch (err) {
+      if (!this.isRunStillActive(projectId, runId)) return;
       const failures = (this.errorCounts.get(projectId) ?? 0) + 1;
       this.errorCounts.set(projectId, failures);
 

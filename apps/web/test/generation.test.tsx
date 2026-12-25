@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Preset } from '@groundq/contracts';
+import { generationManager } from '../src/app/services/generation-manager';
+import * as supabaseLib from '../src/lib/supabase';
 import { ProjectGenerationPage } from '../src/app/pages/ProjectGenerationPage';
 import { rebalancePercentages } from '../src/app/utils/distribution';
 import { PresetArchetypeGrid } from '../src/features/generation/PresetArchetypeGrid';
@@ -29,6 +31,11 @@ function renderGenerationPage(
 }
 
 describe('ProjectGenerationPage', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    generationManager.clearAll();
+  });
   it('renders the generation studio header, breadcrumbs, telemetry, and pipeline tabs', () => {
     renderGenerationPage();
 
@@ -511,5 +518,53 @@ describe('ProjectGenerationPage', () => {
     );
     expect(onArchivePreset).toHaveBeenCalledWith('preset-custom-1');
     expect(onLoadCustomPreset).not.toHaveBeenCalled();
+  });
+
+  it('generationManager.clearAll cancels in-flight polls without resurrecting state', async () => {
+    vi.useFakeTimers();
+    let resolveFetch!: (value: Response) => void;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(supabaseLib, 'getSupabaseClient').mockReturnValue({
+      auth: {
+        getSession: vi.fn().mockResolvedValue({
+          data: { session: { access_token: 'fake-token' } },
+        }),
+      },
+    } as unknown as ReturnType<typeof supabaseLib.getSupabaseClient>);
+
+    const events: string[] = [];
+    const projectId = 'proj-poll-guard';
+    generationManager.subscribe(projectId, (state) => {
+      events.push(state.status);
+    });
+    generationManager.registerRun(projectId, 'run-1', 5);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Sign-out clears manager while fetch is still in flight
+    generationManager.clearAll();
+    const eventsAfterClear = events.length;
+
+    resolveFetch({
+      json: async () => ({
+        data: { accepted_count: 1, requested_count: 5, status: 'GENERATING' },
+      }),
+      ok: true,
+    } as Response);
+
+    await Promise.resolve();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(generationManager.getActiveRun(projectId)).toBeNull();
+    expect(events.length).toBe(eventsAfterClear);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

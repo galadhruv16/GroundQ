@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { getAIProvider } from '../ai/providers/ai-provider.js';
 import { defaultAIProvider } from '../ai/providers/ollama-provider.js';
 import { env } from '../config/env.js';
+import { extractJsonPayload, safeParseJson } from '../lib/json-utils.js';
 import {
   DUPLICATE_THRESHOLD,
   computeLexicalSimilarity,
@@ -315,23 +316,19 @@ async function runLiveProbe(
       prompt: `Generate 1 Analyze-level MCQ JSON grounded in: "${chunk.text}". Schema: {"stem": "...", "options": [{"option_text": "...", "is_correct": true|false}]}`,
       temperature: 0.2,
     });
-    try {
-      const parsed = JSON.parse(raw) as {
-        options?: Array<{ is_correct: boolean; option_text: string }>;
-        stem?: string;
-      };
-      if (parsed.stem && Array.isArray(parsed.options)) {
-        generated.push({
-          bloom: 'analyze',
-          chunkId: chunk.chunkId,
-          options: parsed.options,
-          stage: 'A4',
-          stem: parsed.stem,
-          style: 'SCENARIO',
-        });
-      }
-    } catch {
-      // Skip malformed response in benchmark summary
+    const parsed = safeParseJson(extractJsonPayload(raw || '')) as {
+      options?: Array<{ is_correct: boolean; option_text: string }>;
+      stem?: string;
+    } | null;
+    if (parsed?.stem && Array.isArray(parsed.options)) {
+      generated.push({
+        bloom: 'analyze',
+        chunkId: chunk.chunkId,
+        options: parsed.options,
+        stage: 'A4',
+        stem: parsed.stem,
+        style: 'SCENARIO',
+      });
     }
   }
   return generated;

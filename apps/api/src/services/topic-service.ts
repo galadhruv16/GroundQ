@@ -26,6 +26,7 @@ export interface TopicTreeNode extends TopicRow {
 export function buildTopicTree(
   topics: TopicRow[],
   chunkCounts: Record<string, number>,
+  topicChunkIds?: Record<string, Set<string>>,
 ): TopicTreeNode[] {
   const parentTopics = topics.filter((t) => !t.parent_id);
   const subtopicMap = new Map<string, TopicRow[]>();
@@ -40,16 +41,33 @@ export function buildTopicTree(
 
   return parentTopics.map((parent) => {
     const children = subtopicMap.get(parent.id) ?? [];
-    const parentChunkCount =
-      (chunkCounts[parent.id] ?? 0) +
-      children.reduce((acc, c) => acc + (chunkCounts[c.id] ?? 0), 0);
+    let parentChunkCount: number;
+
+    if (topicChunkIds) {
+      const uniqueChunkIds = new Set<string>(topicChunkIds[parent.id] ?? []);
+      for (const child of children) {
+        const childIds = topicChunkIds[child.id];
+        if (childIds) {
+          for (const id of childIds) {
+            uniqueChunkIds.add(id);
+          }
+        }
+      }
+      parentChunkCount = uniqueChunkIds.size;
+    } else {
+      parentChunkCount =
+        (chunkCounts[parent.id] ?? 0) +
+        children.reduce((acc, c) => acc + (chunkCounts[c.id] ?? 0), 0);
+    }
 
     return {
       ...parent,
       chunk_count: parentChunkCount,
       subtopics: children.map((c) => ({
         ...c,
-        chunk_count: chunkCounts[c.id] ?? 0,
+        chunk_count: topicChunkIds
+          ? (topicChunkIds[c.id]?.size ?? chunkCounts[c.id] ?? 0)
+          : (chunkCounts[c.id] ?? 0),
       })),
     };
   });

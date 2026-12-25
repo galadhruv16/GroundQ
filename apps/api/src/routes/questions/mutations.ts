@@ -17,7 +17,7 @@ import {
 import { createSupabaseUserClient } from '../../lib/supabase.js';
 import { updateRunCounters } from '../../services/generation/persistence.js';
 import { regenerateQuestionInPlace } from '../../services/question-generator.js';
-import { QUESTION_DETAIL_SELECT } from './queries.js';
+import { QUESTION_DETAIL_SELECT, sortValidationRunsDesc } from './queries.js';
 
 export function registerQuestionMutationRoutes(router: Router): void {
   /**
@@ -166,7 +166,12 @@ export function registerQuestionMutationRoutes(router: Router): void {
         );
         regeneratedQuestions = regeneratedIds
           .map((id) => byId.get(id))
-          .filter((q): q is { id: string } => Boolean(q));
+          .filter((q): q is { id: string } => Boolean(q))
+          .map((q) =>
+            sortValidationRunsDesc(
+              q as unknown as { id: string; current_version?: unknown },
+            ),
+          );
       }
 
       return response.json({
@@ -249,7 +254,9 @@ export function registerQuestionMutationRoutes(router: Router): void {
       if (fetchError) throw fetchError;
 
       return response.json({
-        data: fullQuestion,
+        data: sortValidationRunsDesc(
+          fullQuestion as unknown as { current_version?: unknown },
+        ),
       });
     } catch (error) {
       return next(error);
@@ -317,7 +324,9 @@ export function registerQuestionMutationRoutes(router: Router): void {
       if (fetchErr) throw fetchErr;
 
       return response.json({
-        data: fullQuestion,
+        data: sortValidationRunsDesc(
+          fullQuestion as unknown as { current_version?: unknown },
+        ),
       });
     } catch (error: unknown) {
       if (error instanceof HttpError) {

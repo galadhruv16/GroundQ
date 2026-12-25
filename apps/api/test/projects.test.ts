@@ -1,8 +1,14 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import * as routeHelpers from '../src/lib/route-helpers.js';
+import * as supabaseLib from '../src/lib/supabase.js';
 
 describe('protected project routes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const dummyProjectId = '123e4567-e89b-12d3-a456-426614174000';
 
   it('rejects unauthenticated project list requests', async () => {
@@ -57,5 +63,46 @@ describe('protected project routes', () => {
         message: 'Authentication is required.',
       },
     });
+  });
+
+  it('GET /projects/:projectId filters by owner_id and returns 404 when not owned', async () => {
+    const eqCalls: Array<[string, unknown]> = [];
+    const mockClient = {
+      auth: {
+        getUser: async () => ({
+          data: { user: { email: 'owner@example.com', id: 'user-owner-1' } },
+          error: null,
+        }),
+      },
+      from: () => ({
+        select: () => {
+          const chain = {
+            eq: (col: string, val: unknown) => {
+              eqCalls.push([col, val]);
+              return chain;
+            },
+            maybeSingle: async () => ({ data: null, error: null }),
+          };
+          return chain;
+        },
+      }),
+    };
+
+    vi.spyOn(supabaseLib, 'createSupabaseUserClient').mockReturnValue(
+      mockClient as never,
+    );
+    vi.spyOn(routeHelpers, 'getAuthContext').mockReturnValue({
+      accessToken: 'fake-token',
+      authUser: { email: 'owner@example.com', id: 'user-owner-1' },
+    });
+
+    const response = await request(createApp())
+      .get(`/api/v1/projects/${dummyProjectId}`)
+      .set('Authorization', 'Bearer fake-token');
+
+    expect(response.status).toBe(404);
+    expect(response.body.error?.code).toBe('NOT_FOUND');
+    expect(eqCalls).toContainEqual(['id', dummyProjectId]);
+    expect(eqCalls).toContainEqual(['owner_id', 'user-owner-1']);
   });
 });

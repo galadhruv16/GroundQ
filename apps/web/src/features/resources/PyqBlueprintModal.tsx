@@ -79,9 +79,20 @@ export function PyqBlueprintModal({
               >
                 Exam Blueprint Analysis
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-700 font-label-sm text-label-sm font-semibold">
-                PYQ PATTERN
+              <span
+                className={`px-2 py-0.5 rounded-full font-label-sm text-label-sm font-semibold ${
+                  pattern.is_fallback
+                    ? 'bg-amber-500/15 text-amber-800'
+                    : 'bg-purple-500/15 text-purple-700'
+                }`}
+              >
+                {pattern.is_fallback ? 'HEURISTIC FALLBACK' : 'PYQ PATTERN'}
               </span>
+              {pattern.model_used && (
+                <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-mono text-[11px]">
+                  {pattern.model_used}
+                </span>
+              )}
             </div>
             <p className="font-body-sm text-body-sm text-on-surface-variant truncate max-w-lg mt-0.5">
               {pattern.resource_name}
@@ -99,6 +110,24 @@ export function PyqBlueprintModal({
       </div>
 
       <div className="p-6 flex flex-col gap-6 overflow-y-auto flex-1">
+        {pattern.is_fallback && (
+          <div
+            className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 flex items-start gap-2.5 text-body-sm"
+            role="status"
+          >
+            <div className="mt-0.5 shrink-0 text-amber-700">
+              <Icon name="alert" size={16} />
+            </div>
+            <div>
+              <strong className="font-semibold">
+                Heuristic Fallback Active:
+              </strong>{' '}
+              AI blueprint extraction was unavailable, so these distributions
+              were derived using the deterministic rule-based parser.
+              {pattern.fallback_reason ? ` (${pattern.fallback_reason})` : ''}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col">
             <span className="font-label-sm text-label-sm uppercase text-outline">

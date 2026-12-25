@@ -1,16 +1,20 @@
 # TASK-04 — Fix PYQ Frontend Wiring, Ollama Defaults & Upload Contracts
 
 ## 1. Task ID and title
+
 `TASK-04` — Fix PYQ Frontend Wiring, Ollama Defaults & Upload Contracts (`REV-002`, `REV-004`, `REV-007`, `REV-012`)
 
 ## 2. Objective and expected outcome
+
 Align upload contracts and UI strictly with supported digital formats (PDF, DOCX, PPTX), remove dead Vision OCR/image badges, fix frontend AI provider defaults (`ollama` / `mistral:latest` instead of `gemini` / uninstalled `qwen2.5:7b`), surface topic-inference and PYQ `is_fallback` warnings, pass selected provider/model to `analyze-pyq`, and map PYQ `topic_distribution` into Generation Studio without phantom subtopic weights.
 
 ## 3. Prerequisites and dependency order
+
 - **Prerequisites:** `TASK-02` (PYQ `is_fallback`/`bypass_cache` contract) and `TASK-03` (PYQ-free idempotent topic inference) must be completed first.
 - **Parallel-safe:** No (touches shared frontend files and `@groundq/contracts`).
 
 ## 4. Exact files to inspect and create/modify
+
 - **Modify:** `packages/contracts/src/resources/index.ts`
 - **Modify:** `packages/contracts/test/contracts.test.ts` (update only if any test asserts removed `.doc`/`.ppt`/image extensions)
 - **Modify:** `apps/web/src/types/domain.ts`
@@ -22,6 +26,7 @@ Align upload contracts and UI strictly with supported digital formats (PDF, DOCX
 - **Modify:** `apps/web/test/resources.test.tsx`, `apps/web/test/topics.test.tsx`, `apps/web/test/generation.test.tsx` (add/update assertions)
 
 ## 5. Existing symbols, contracts, and final design decisions
+
 - **Supported upload formats:** Strictly `['pdf', 'docx', 'pptx']` and their 3 OOXML/PDF MIME types across `packages/contracts/src/resources/index.ts`, `UploadResourceModal.tsx` (`accept=".pdf,.docx,.pptx"`), and `useProjectResources.ts` (`ACCEPTED_EXTENSIONS`).
 - **Dead OCR badges:** Remove `isImage` / `isVisionOcr` / `VISION OCR` / `IMAGE` badge branches from `ResourcesTable.tsx`.
 - **Local-first Ollama defaults (`apps/web/src/types/domain.ts`):**
@@ -36,6 +41,7 @@ Align upload contracts and UI strictly with supported digital formats (PDF, DOCX
     - Fix `buildActiveTopicMap()` so it does NOT assign a phantom `25` weight to selected subtopics when the user only weighted parent modules: if a module is checked and its subtopics are checked, allocate weight using the explicit `topicWeights[id]` value (`> 0`), or split the parent module's weight evenly across its selected subtopics (or send parent module weight only when subtopics have no explicit weights). Ensure total positive weights reflect user intent.
 
 ## 6. Step-by-step implementation instructions
+
 1. Restrict `supportedFileExtensions`, `supportedMimeTypes`, and `uploadInitRequestSchema` regex/message in `packages/contracts/src/resources/index.ts` to `pdf`, `docx`, `pptx`. Rebuild `@groundq/contracts`.
 2. Update `INFERENCE_ENGINE_OPTIONS` in `apps/web/src/types/domain.ts`: place `ollama` first with `model: 'mistral:latest'`.
 3. Update `UploadResourceModal.tsx` and `useProjectResources.ts` to accept only `.pdf`, `.docx`, `.pptx` (no `.doc`, `.ppt`, images) and clean legacy `.doc`/`.ppt` wording.
@@ -50,12 +56,15 @@ Align upload contracts and UI strictly with supported digital formats (PDF, DOCX
 7. Add/update unit & component tests in `contracts.test.ts`, `resources.test.tsx`, `topics.test.tsx`, and `generation.test.tsx`.
 
 ## 7. Edge cases, security constraints, and boundaries
+
 - Do not add `lucide-react` or `shadcn/ui`; reuse existing `Icon` and Tailwind tokens.
 - Keep `useProjectResources` upload flow using `storage_path` from `upload-init` (compatible with `TASK-01`).
 - Do not touch backend files in `apps/api/` in this task.
 
 ## 8. Exact tests and verification commands
+
 Run from `D:\QuestionGeneration`:
+
 - `corepack pnpm --filter @groundq/contracts build`
 - `corepack pnpm test`
 - `corepack pnpm typecheck`
@@ -63,6 +72,7 @@ Run from `D:\QuestionGeneration`:
 - `corepack pnpm lint`
 
 ## 9. Acceptance criteria
+
 - `uploadInitRequestSchema` rejects `.doc`, `.ppt`, `.png`, `.jpg`, `.jpeg`, `.webp` and accepts `.pdf`, `.docx`, `.pptx`.
 - `ResourcesTable.tsx` contains zero `VISION OCR` / `isVisionOcr` references.
 - `INFERENCE_ENGINE_OPTIONS` contains `'mistral:latest'` (zero `'qwen2.5:7b'` references), and `inferProvider` defaults to `'ollama'`.
@@ -71,4 +81,5 @@ Run from `D:\QuestionGeneration`:
 - Full workspace tests, typecheck, build, and lint pass with exit code `0`.
 
 ## 10. Required completion note
+
 Append a `TASK-04` section to `IMPLEMENTATION_REPORT.md` with files modified, behavior implemented, commands/results, and any deviations or blockers.

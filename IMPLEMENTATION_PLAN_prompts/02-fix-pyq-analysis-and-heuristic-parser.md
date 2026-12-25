@@ -1,16 +1,20 @@
 # TASK-02 — Fix PYQ Analysis Cache Poisoning, Heuristic Parser & Fallback Contract
 
 ## 1. Task ID and title
+
 `TASK-02` — Fix PYQ Analysis Cache Poisoning, Heuristic Parser & Fallback Contract (`REV-002`)
 
 ## 2. Objective and expected outcome
+
 Ensure uploading and analyzing a Previous Year Question (PYQ) paper actually runs AI analysis when requested, never gets poisoned by `GET /pyq-patterns` heuristic caching, stops fabricating fake MCQs/formats on single-format papers, gives local Ollama sufficient timeout headroom, and transparently reports `is_fallback` / `fallback_reason`.
 
 ## 3. Prerequisites and dependency order
+
 - **Prerequisites:** None.
 - **Parallel-safe:** Yes (independent of `TASK-01`, `TASK-03`, `TASK-07`).
 
 ## 4. Exact files to inspect and create/modify
+
 - **Modify:** `packages/contracts/src/generation/index.ts`
 - **Modify:** `apps/api/src/services/pyq/cache.ts`
 - **Modify:** `apps/api/src/services/pyq/heuristic-parser.ts`
@@ -19,6 +23,7 @@ Ensure uploading and analyzing a Previous Year Question (PYQ) paper actually run
 - **Modify:** `apps/api/test/pyq-analyzer.test.ts`
 
 ## 5. Existing symbols, contracts, and final design decisions
+
 - **Contract updates (`packages/contracts/src/generation/index.ts`):**
   - Add `bypass_cache: z.boolean().optional()` to `analyzePyqRequestSchema`.
   - Add `is_fallback: z.boolean().optional()`, `fallback_reason: z.string().optional()`, and `model_used: z.string().optional()` to `pyqAnalysisPatternSchema`.
@@ -38,6 +43,7 @@ Ensure uploading and analyzing a Previous Year Question (PYQ) paper actually run
   - Similarly for `rawBloom`: use actual regex match counts (falling back to defaults only if total Bloom verb matches === `0`).
 
 ## 6. Step-by-step implementation instructions
+
 1. Update `analyzePyqRequestSchema` and `pyqAnalysisPatternSchema` in `packages/contracts/src/generation/index.ts`.
 2. Update `apps/api/src/services/pyq/cache.ts` to store `source: 'ai' | 'heuristic'`, include optional `provider`/`model` in cache keys, and support `requireAi?: boolean`.
 3. Update `apps/api/src/services/pyq/heuristic-parser.ts` to remove artificial non-zero floors on `rawFormat` and `rawBloom`, and set `is_fallback: true` on heuristic results when returned directly.
@@ -55,22 +61,27 @@ Ensure uploading and analyzing a Previous Year Question (PYQ) paper actually run
    - Cache key isolation between providers/models (`ollama:mistral:latest` vs `gemini:gemini-flash-lite-latest`).
 
 ## 7. Edge cases, security constraints, and boundaries
+
 - Keep DB ownership check (`resources` query filtered by `project_id`) strictly BEFORE any cache read.
 - Do not modify `apps/api/src/routes/resources/processing.ts`'s `handleProcess` logic in this task (that belongs to `TASK-06`).
 - Do not touch `docs/` or `apps/web/` in this task (`apps/web/` wiring is `TASK-04`).
 
 ## 8. Exact tests and verification commands
+
 Run from `D:\QuestionGeneration`:
+
 - `corepack pnpm --filter @groundq/contracts build`
 - `corepack pnpm --filter @groundq/api test`
 - `corepack pnpm typecheck`
 - `corepack pnpm lint`
 
 ## 9. Acceptance criteria
+
 - `pyqAnalysisPatternSchema` accepts `is_fallback`, `fallback_reason`, and `model_used`; `analyzePyqRequestSchema` accepts `bypass_cache`.
 - Heuristic cache entries never satisfy `requireAi: true`.
 - A descriptive-only PYQ sample with zero MCQs produces `format_distribution.mcq === 0`.
 - All contracts build, API tests, typecheck, and lint pass with exit code `0`.
 
 ## 10. Required completion note
+
 Append a `TASK-02` section to `IMPLEMENTATION_REPORT.md` with files modified, behavior implemented, commands/results, and any deviations or blockers.

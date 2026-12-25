@@ -1,16 +1,20 @@
 # TASK-09 — Reproducible $A_0$–$A_4$ Ablation Harness, Cleanup & Doc Alignment
 
 ## 1. Task ID and title
+
 `TASK-09` — Reproducible $A_0$–$A_4$ Ablation Harness, Cleanup & Approval-Gated Doc Alignment (`REV-008`, `REV-018`)
 
 ## 2. Objective and expected outcome
+
 Turn `apps/api/src/scripts/benchmark-ablation.ts` into an honest, reproducible 5-stage ($A_0$–$A_4$) evaluation harness (fixing the A0 `0%` duplicate bug), remove dead `GeminiProvider.embed()` code, fix the stale `supabase/seed.sql` stub, and — **only if explicitly approved by the user** — reconcile `docs/` and `docs/research_paper.tex` with the actual implementation and real measured data.
 
 ## 3. Prerequisites and dependency order
+
 - **Prerequisites:** `TASK-05`, `TASK-06`, `TASK-07`, and `TASK-08` must all be completed first.
 - **Parallel-safe:** No (final verification and docs alignment task).
 
 ## 4. Exact files to inspect and create/modify
+
 - **Modify:** `apps/api/src/scripts/benchmark-ablation.ts`
 - **Create:** `apps/api/src/scripts/ablation-dataset.sample.json`
 - **Modify:** `apps/api/src/ai/providers/gemini-provider.ts`
@@ -21,6 +25,7 @@ Turn `apps/api/src/scripts/benchmark-ablation.ts` into an honest, reproducible 5
   - `docs/ABLATION_RESULTS_DEFENSE_README.md`, `docs/HANDOVER_GUIDE.md`, `docs/research_paper.tex`
 
 ## 5. Existing symbols, contracts, and final design decisions
+
 - **Ablation harness (`benchmark-ablation.ts`):**
   - Load evaluation corpus/items from `--dataset <path.json>` (defaulting to `apps/api/src/scripts/ablation-dataset.sample.json`).
   - Support `--stage A0|A1|A2|A3|A4|ALL` (default `ALL`), `--live`, `--provider ollama|gemini|groq`, `--model <name>`, `--count <n>`, `--no-embeddings`, and `--out <report.json>`.
@@ -33,6 +38,7 @@ Turn `apps/api/src/scripts/benchmark-ablation.ts` into an honest, reproducible 5
   - **STOP before editing `docs/PRD.md`, `docs/SYSTEM_DESIGN.md`, `docs/DATABASE_DESIGN.md`, or `docs/API_SPEC.md`** unless the user has explicitly approved editing them. Record a concise checklist of recommended doc edits in `IMPLEMENTATION_REPORT.md` (fix `PRD §28` ref, standardize `VITE_API_URL`, note Storage user-prefix path, note `R_max=2` validation gate + distractor cosine-band check, reconcile `ADR-001` body, and update `research_paper.tex` strictly with real measured outputs from running `benchmark-ablation.ts --live`).
 
 ## 6. Step-by-step implementation instructions
+
 1. Create `apps/api/src/scripts/ablation-dataset.sample.json` with 3+ realistic CS curriculum chunks (Operating Systems, Distributed Consensus, Virtual Memory) and labeled `A0`–`A4` offline verification items.
 2. Refactor `apps/api/src/scripts/benchmark-ablation.ts`:
    - Parse CLI flags (`--stage`, `--dataset`, `--live`, `--provider`, `--model`, `--count`, `--no-embeddings`, `--out`).
@@ -47,12 +53,15 @@ Turn `apps/api/src/scripts/benchmark-ablation.ts` into an honest, reproducible 5
 6. Run full repository verification suite (`format:check`, `lint`, `typecheck`, `test`, `build`, `test:e2e`, and `benchmark:ablation`).
 
 ## 7. Edge cases, security constraints, and boundaries
+
 - Do NOT fabricate or hardcode benchmark accuracy/latency metrics in `docs/research_paper.tex`.
 - Do NOT modify `docs/PRD.md`, `docs/SYSTEM_DESIGN.md`, `docs/DATABASE_DESIGN.md`, or `docs/API_SPEC.md` without explicit user approval (`AGENTS.md`).
 - Do NOT expose benchmark scripts to `apps/web`.
 
 ## 8. Exact tests and verification commands
+
 Run from `D:\QuestionGeneration`:
+
 - `corepack pnpm benchmark:ablation`
 - `corepack pnpm format:check`
 - `corepack pnpm lint`
@@ -62,6 +71,7 @@ Run from `D:\QuestionGeneration`:
 - `corepack pnpm test:e2e`
 
 ## 9. Acceptance criteria
+
 - `corepack pnpm benchmark:ablation` runs cleanly across `A0`–`A4` and detects near-duplicate `A0` stems (with embeddings or reports accurate pairwise similarity).
 - `GeminiProvider.embed()` no longer calls deprecated `text-embedding-004`.
 - `supabase/seed.sql` accurately documents migration-based seeding.
@@ -69,4 +79,5 @@ Run from `D:\QuestionGeneration`:
 - `IMPLEMENTATION_REPORT.md` summarizes all 9 tasks cleanly for Stage 4 independent verification (`implementation-verify`).
 
 ## 10. Required completion note
+
 Append `TASK-09` and a final summary table (all tasks `TASK-01`–`TASK-09`, files changed, commands run + exact results, deferred/approval-gated items, and known limitations) to `IMPLEMENTATION_REPORT.md`.

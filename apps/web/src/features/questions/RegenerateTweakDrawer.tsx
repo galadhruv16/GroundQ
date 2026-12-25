@@ -206,14 +206,14 @@ export function RegenerateTweakDrawer({
               }
               value={tweakEngine}
             >
+              <option value="ollama">
+                🖥️ Local Ollama — Mistral 7B (Default, Offline)
+              </option>
               <option value="gemini">
                 ⚡ Google Gemini Cloud Turbo (sub-2s latency, high fidelity)
               </option>
               <option value="groq">
                 🚀 Groq Cloud Llama 3.3 70B (14,400 RPD high-speed cloud)
-              </option>
-              <option value="ollama">
-                🖥️ Localhost Ollama (Requires local LLM pulled on port 11434)
               </option>
             </select>
           </div>

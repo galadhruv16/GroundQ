@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { ProjectResourcesPage } from '../src/app/pages/ProjectResourcesPage';
+import { PyqBlueprintModal } from '../src/features/resources/PyqBlueprintModal';
 import { mockDemoResources } from './fixtures/resources';
 
 function renderResourcesPage(
@@ -256,5 +257,47 @@ describe('ProjectResourcesPage', () => {
     expect(
       screen.queryByText('Exam Blueprint Analysis'),
     ).not.toBeInTheDocument();
+  });
+
+  it('displays heuristic fallback banner and model_used badge in PyqBlueprintModal', () => {
+    render(
+      <BrowserRouter>
+        <PyqBlueprintModal
+          isOpen={true}
+          onClose={() => {}}
+          pattern={{
+            bloom_distribution: {
+              analyze: 30,
+              apply: 25,
+              create: 5,
+              evaluate: 15,
+              remember: 10,
+              understand: 15,
+            },
+            detected_marks_total: 100,
+            difficulty_distribution: { easy: 20, hard: 30, medium: 50 },
+            fallback_reason: 'Ollama offline',
+            format_distribution: { long_answer: 20, mcq: 50, short_answer: 30 },
+            is_fallback: true,
+            model_used: 'mistral:latest-heuristic-fallback',
+            recurring_themes: ['Deadlocks'],
+            resource_id: '00000000-0000-0000-0000-000000000001',
+            resource_name: 'Midterm_2024.pdf',
+            sections: [],
+            topic_distribution: { Deadlocks: 100 },
+            total_detected_questions: 12,
+          }}
+          projectId="123e4567-e89b-12d3-a456-426614174000"
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('HEURISTIC FALLBACK')).toBeInTheDocument();
+    expect(
+      screen.getByText('mistral:latest-heuristic-fallback'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Heuristic Fallback Active:.*Ollama offline/i,
+    );
   });
 });

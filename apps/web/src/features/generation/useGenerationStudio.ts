@@ -796,7 +796,7 @@ export function useGenerationStudio(projectId: string | undefined) {
       model_provider: targetProvider,
       question_count: questionCount,
       styles: stylesWeights,
-      temperature: 0.15,
+      temperature: targetProvider === 'ollama' ? 0.2 : 0.15,
       topics: buildActiveTopicMap(),
       types: typeWeights,
     };
@@ -855,7 +855,7 @@ export function useGenerationStudio(projectId: string | undefined) {
         model_provider: targetProvider,
         question_count: questionCount,
         styles: stylesWeights,
-        temperature: 0.15,
+        temperature: targetProvider === 'ollama' ? 0.2 : 0.15,
         topics: buildActiveTopicMap(),
         types: typeWeights,
       };
@@ -940,7 +940,7 @@ export function useGenerationStudio(projectId: string | undefined) {
         model: targetModel,
         question_count: questionCount,
         styles: stylesWeights,
-        temperature: 0.15,
+        temperature: targetProvider === 'ollama' ? 0.2 : 0.15,
         topics: buildActiveTopicMap(),
         types: typeWeights,
       },

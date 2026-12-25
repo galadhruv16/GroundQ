@@ -61,7 +61,8 @@ topicsRouter.get('/', async (request, response, next) => {
 
     const topics = (rawTopics ?? []) as TopicRow[];
     const topicIds = topics.map((t) => t.id);
-    let chunkCounts: Record<string, number> = {};
+    const chunkCounts: Record<string, number> = {};
+    const topicChunkIds: Record<string, Set<string>> = {};
 
     if (topicIds.length > 0) {
       const { data: mappings, error: mappingError } = await client
@@ -71,17 +72,17 @@ topicsRouter.get('/', async (request, response, next) => {
 
       if (mappingError) throw mappingError;
 
-      chunkCounts = (mappings ?? []).reduce(
-        (acc, m) => {
-          acc[m.topic_id] = (acc[m.topic_id] ?? 0) + 1;
-          return acc;
-        },
-        {} as Record<string, number>,
-      );
+      for (const m of mappings ?? []) {
+        chunkCounts[m.topic_id] = (chunkCounts[m.topic_id] ?? 0) + 1;
+        if (!topicChunkIds[m.topic_id]) {
+          topicChunkIds[m.topic_id] = new Set<string>();
+        }
+        topicChunkIds[m.topic_id]!.add(m.chunk_id);
+      }
     }
 
     return response.json({
-      data: buildTopicTree(topics, chunkCounts),
+      data: buildTopicTree(topics, chunkCounts, topicChunkIds),
     });
   } catch (error) {
     return next(error);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import zlib from 'node:zlib';
 import {
+  decodeXmlEntities,
   extractPagesFromDocx,
   extractPagesFromPptx,
   readZipEntries,
@@ -162,5 +163,17 @@ describe('Office Document Extractor', () => {
     expect(result.pages).toHaveLength(2);
     expect(result.pages[0].text).toContain('Operating System Synchronization');
     expect(result.pages[1].text).toContain('Dining Philosophers');
+  });
+
+  it('safely handles out-of-range numeric XML entities without throwing RangeError', () => {
+    expect(
+      decodeXmlEntities('A=&#65; B=&#x2019; &amp; &#99999999; &#x110000;'),
+    ).toBe('A=A B=\u2019 &  ');
+  });
+
+  it('rejects truncated buffers smaller than EOCD header cleanly', () => {
+    expect(() => readZipEntries(Buffer.from('tiny'))).toThrow(
+      'Invalid archive: End of Central Directory (EOCD) record not found.',
+    );
   });
 });

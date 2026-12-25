@@ -8,7 +8,7 @@ import {
   sendValidationError,
 } from '../../lib/route-helpers.js';
 import { createSupabaseUserClient } from '../../lib/supabase.js';
-import { QUESTION_DETAIL_SELECT } from './queries.js';
+import { QUESTION_DETAIL_SELECT, sortValidationRunsDesc } from './queries.js';
 
 const VERSION_SELECT = `
   id,
@@ -72,6 +72,7 @@ export function registerQuestionVersionRoutes(router: Router): void {
           question_type_id,
           style_id,
           topic_id,
+          rubric_criteria,
           question_source_refs (
             chunk_id,
             relevance_score,
@@ -103,6 +104,7 @@ export function registerQuestionVersionRoutes(router: Router): void {
               relevance_score: number | null;
             }>;
             question_type_id: string | null;
+            rubric_criteria?: unknown;
             style_id: string | null;
             topic_id: string | null;
             version_number: number;
@@ -124,9 +126,11 @@ export function registerQuestionVersionRoutes(router: Router): void {
           question_id: questionId,
           question_text: parsedBody.data.question_text,
           question_type_id: curVer?.question_type_id || null,
-          rubric_criteria: parsedBody.data.rubric_criteria
-            ? (parsedBody.data.rubric_criteria as unknown as object)
-            : null,
+          rubric_criteria:
+            parsedBody.data.rubric_criteria !== undefined
+              ? (parsedBody.data.rubric_criteria as unknown as object)
+              : ((curVer?.rubric_criteria as object | null | undefined) ??
+                null),
           style_id: curVer?.style_id || null,
           topic_id: curVer?.topic_id || null,
           version_number: nextVersionNumber,
@@ -189,7 +193,9 @@ export function registerQuestionVersionRoutes(router: Router): void {
       if (fullQErr) throw fullQErr;
 
       return response.status(201).json({
-        data: fullQuestion,
+        data: sortValidationRunsDesc(
+          fullQuestion as unknown as { current_version?: unknown },
+        ),
       });
     } catch (error) {
       return next(error);

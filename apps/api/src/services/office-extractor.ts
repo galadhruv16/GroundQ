@@ -10,11 +10,15 @@ export function decodeXmlEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => {
       const cp = parseInt(hex, 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff
+        ? String.fromCodePoint(cp)
+        : '';
     })
     .replace(/&#(\d+);/g, (_match, dec: string) => {
       const cp = parseInt(dec, 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff
+        ? String.fromCodePoint(cp)
+        : '';
     })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -29,12 +33,18 @@ export function decodeXmlEntities(text: string): string {
 export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
   const fileMap = new Map<string, Buffer>();
 
+  if (buffer.length < 22) {
+    throw new Error(
+      'Invalid archive: End of Central Directory (EOCD) record not found.',
+    );
+  }
+
   // Find End of Central Directory Record (EOCD) by scanning backwards from buffer end
   let eocdOffset = -1;
   const maxSearch = Math.min(buffer.length, 65535 + 22);
   const searchStart = buffer.length - 22;
 
-  for (let i = searchStart; i >= buffer.length - maxSearch; i--) {
+  for (let i = searchStart; i >= Math.max(0, buffer.length - maxSearch); i--) {
     if (buffer.readUInt32LE(i) === 0x06054b50) {
       eocdOffset = i;
       break;
@@ -65,6 +75,7 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
     const commentLen = buffer.readUInt16LE(currentOffset + 32);
     const localHeaderOffset = buffer.readUInt32LE(currentOffset + 42);
 
+    if (currentOffset + 46 + filenameLen > buffer.length) break;
     const filename = buffer.toString(
       'utf-8',
       currentOffset + 46,
@@ -73,6 +84,7 @@ export function readZipEntries(buffer: Buffer): Map<string, Buffer> {
 
     if (
       uncompressedSize <= MAX_XML_ENTRY_BYTES &&
+      localHeaderOffset >= 0 &&
       localHeaderOffset + 30 <= buffer.length
     ) {
       const localSig = buffer.readUInt32LE(localHeaderOffset);

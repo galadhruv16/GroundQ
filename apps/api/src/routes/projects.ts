@@ -107,14 +107,18 @@ projectsRouter.get('/:projectId', async (request, response, next) => {
   }
 
   try {
-    const { accessToken } = getAuthContext(request);
+    const { accessToken, authUser } = getAuthContext(request);
     const { data, error } = await createSupabaseUserClient(accessToken)
       .from('projects')
       .select(projectFields)
       .eq('id', projectId)
-      .single();
+      .eq('owner_id', authUser.id)
+      .maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      return sendNotFound(response, 'Project not found.');
+    }
     return response.json({ data });
   } catch (error) {
     return next(error);
