@@ -36,23 +36,67 @@ export async function fetchStudyChunks(
     );
   }
 
+  // Resolve each study resource's latest READY processing_run_id so superseded cited chunks
+  // retained for historical provenance are excluded from new generation runs.
+  const { data: readyRuns, error: readyRunsErr } = await client
+    .from('resource_processing_runs')
+    .select('id, resource_id, created_at')
+    .in('resource_id', studyResourceIds)
+    .eq('status', 'READY')
+    .order('created_at', { ascending: false });
+
+  if (readyRunsErr) {
+    throw new Error(
+      `Failed to fetch active processing runs: ${readyRunsErr.message}`,
+    );
+  }
+
+  const latestRunByResource = new Map<string, string>();
+  for (const run of readyRuns ?? []) {
+    if (
+      run.resource_id &&
+      run.id &&
+      !latestRunByResource.has(run.resource_id)
+    ) {
+      latestRunByResource.set(run.resource_id, run.id);
+    }
+  }
+
+  const allResourcesHaveReadyRun =
+    studyResourceIds.every((id) => latestRunByResource.has(id)) &&
+    latestRunByResource.size > 0;
+  const activeRunIds = Array.from(latestRunByResource.values());
+
   // Filter non-null embeddings at the database level so 768-d vectors are never transferred into memory
-  const { data: rawChunks, error: chunksErr } = await client
+  let chunksQuery = client
     .from('resource_chunks')
-    .select('id, resource_id, text, page_number, chunk_index')
+    .select(
+      'id, resource_id, processing_run_id, text, page_number, chunk_index',
+    )
     .eq('project_id', projectId)
     .in('resource_id', studyResourceIds)
     .not('embedding', 'is', null)
     .order('chunk_index', { ascending: true })
     .range(0, 9999);
 
+  if (allResourcesHaveReadyRun) {
+    chunksQuery = chunksQuery.in('processing_run_id', activeRunIds);
+  }
+
+  const { data: rawChunks, error: chunksErr } = await chunksQuery;
+
   if (chunksErr) {
     throw new Error(`Failed to fetch resource chunks: ${chunksErr.message}`);
   }
 
-  const studyChunks = (rawChunks ?? []).filter((c) =>
-    Boolean(c.text && c.text.trim().length > 0),
-  );
+  const studyChunks = (rawChunks ?? []).filter((c) => {
+    if (!c.text || c.text.trim().length === 0) return false;
+    const latestRunId = latestRunByResource.get(c.resource_id);
+    if (latestRunId && c.processing_run_id !== latestRunId) {
+      return false;
+    }
+    return true;
+  });
 
   const validContentChunks = studyChunks.filter((c) =>
     isContentChunk(c.text, 80),
@@ -221,6 +265,19 @@ export function selectChunkForTarget(params: {
 
   if (unusedStratumTopic.length > 0) {
     selectedChunk = pickBestSemantic(unusedStratumTopic);
+  } else if (unusedMapped.length > 0) {
+    const vecMap = target.topicId
+      ? topicVectorScores.get(target.topicId)
+      : undefined;
+    if (vecMap && vecMap.size > 0) {
+      selectedChunk = pickBestSemantic(unusedMapped);
+    } else {
+      selectedChunk = unusedMapped.reduce((best, curr) => {
+        const bestDist = Math.abs(best.chunk_index - windowStart);
+        const currDist = Math.abs(curr.chunk_index - windowStart);
+        return currDist < bestDist ? curr : best;
+      }, unusedMapped[0]!);
+    }
   } else if (stratumTopicLinked.length > 0) {
     selectedChunk = pickBestSemantic(stratumTopicLinked);
   } else if (unusedStratumKeyword.length > 0) {
@@ -235,12 +292,6 @@ export function selectChunkForTarget(params: {
       vecMap && vecMap.size > 0
         ? pickBestSemantic(unusedStratum)
         : unusedStratum[Math.floor(unusedStratum.length / 2)];
-  } else if (unusedMapped.length > 0) {
-    selectedChunk = unusedMapped.reduce((best, curr) => {
-      const bestDist = Math.abs(best.chunk_index - windowStart);
-      const currDist = Math.abs(curr.chunk_index - windowStart);
-      return currDist < bestDist ? curr : best;
-    }, unusedMapped[0]!);
   } else if (mappedChunks.length > 0) {
     const closestMapped = mappedChunks.reduce((best, curr) => {
       const bestDist = Math.abs(best.chunk_index - windowStart);
@@ -267,12 +318,15 @@ export function selectChunkForTarget(params: {
 
   if (selectedChunk) {
     usedChunkIds.add(selectedChunk.id);
-    const linkedTopics = chunkToTopicIds.get(selectedChunk.id);
-    if (linkedTopics && linkedTopics.length > 0 && linkedTopics[0]) {
-      const linkedId = linkedTopics[0];
-      if (topicMap.has(linkedId)) {
-        topicName = topicMap.get(linkedId)!;
-        target.topicId = linkedId;
+    // Only fill topicId when the target had no explicit topic assigned
+    if (!target.topicId) {
+      const linkedTopics = chunkToTopicIds.get(selectedChunk.id);
+      if (linkedTopics && linkedTopics.length > 0 && linkedTopics[0]) {
+        const linkedId = linkedTopics[0];
+        if (topicMap.has(linkedId)) {
+          topicName = topicMap.get(linkedId)!;
+          target.topicId = linkedId;
+        }
       }
     }
   }

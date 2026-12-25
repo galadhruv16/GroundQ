@@ -1,6 +1,13 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as aiProviderModule from '../src/ai/providers/ai-provider.js';
+import { computeOllamaNumCtx } from '../src/ai/providers/ollama-provider.js';
 import { createApp } from '../src/app.js';
+import {
+  selectChunkForTarget,
+  type StudyChunk,
+} from '../src/services/generation/chunk-selector.js';
+import { synthesizeQuestionItem } from '../src/services/generation/synthesizer.js';
 import {
   allocateCounts,
   buildGenerationPlan,
@@ -10,6 +17,10 @@ import {
 } from '../src/services/question-generator.js';
 
 describe('generation planner and routes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const dummyProjectId = '123e4567-e89b-12d3-a456-426614174000';
   const dummyRunId = '223e4567-e89b-12d3-a456-426614174000';
 
@@ -326,6 +337,128 @@ describe('generation planner and routes', () => {
       const parsed = safeParseJson(cutOff);
       expect(parsed).toBeDefined();
       expect(parsed?.stem).toContain('In the context of dehumidification');
+    });
+  });
+
+  describe('TASK-05 local LLM accuracy & chunk selection fixes', () => {
+    it('computes dynamic Ollama num_ctx (4096 default, 8192 for long prompts)', () => {
+      expect(computeOllamaNumCtx('system', 'short prompt')).toBe(4096);
+      const longPrompt = 'a'.repeat(10000); // ~2858 estimated tokens > 2600
+      expect(computeOllamaNumCtx('system', longPrompt)).toBe(8192);
+    });
+
+    it('selectChunkForTarget prioritizes unusedMapped over unrelated unusedStratum and preserves explicit topicId', () => {
+      const chunks: StudyChunk[] = [
+        {
+          chunk_index: 0,
+          id: 'c-unrelated',
+          page_number: 1,
+          resource_id: 'r1',
+          text: 'Introduction to computer graphics and polygon shading pipelines.',
+        },
+        {
+          chunk_index: 1,
+          id: 'c-mapped',
+          page_number: 12,
+          resource_id: 'r1',
+          text: 'Deadlock avoidance via Banker algorithm safe sequence verification.',
+        },
+      ];
+      const chunkById = new Map(chunks.map((c) => [c.id, c]));
+      const target = {
+        bloomSlug: 'analyze',
+        difficultySlug: 'HARD',
+        sequenceNumber: 1,
+        styleSlug: 'SCENARIO',
+        topicId: 'topic-deadlock',
+        typeSlug: 'MCQ',
+      };
+
+      const selected = selectChunkForTarget({
+        chunkById,
+        chunkToTopicIds: new Map([
+          ['c-unrelated', ['topic-graphics']],
+          ['c-mapped', ['topic-other-first', 'topic-deadlock']],
+        ]),
+        sortedPoolChunks: chunks,
+        tIdx: 0,
+        target,
+        topicMap: new Map([
+          ['topic-deadlock', 'Deadlocks'],
+          ['topic-other-first', 'Concurrency'],
+          ['topic-graphics', 'Graphics'],
+        ]),
+        topicToChunkIds: new Map([['topic-deadlock', ['c-mapped']]]),
+        topicVectorScores: new Map(),
+        totalTargets: 2,
+        usedChunkIds: new Set(),
+      });
+
+      expect(selected.chunk?.id).toBe('c-mapped');
+      // Must NOT overwrite explicit non-null target.topicId with chunk's first linked topic
+      expect(target.topicId).toBe('topic-deadlock');
+      expect(selected.topicName).toBe('Deadlocks');
+    });
+
+    it('injects Bloom operational verb rubrics and validationFeedback into synthesizer prompt', async () => {
+      const generateMock = vi.fn().mockResolvedValue(
+        JSON.stringify({
+          citation_anchor: 'safe sequence verification',
+          explanation: 'Checks if deadlock can be avoided.',
+          options: [
+            { is_correct: true, option_text: 'Verify safe sequence' },
+            { is_correct: false, option_text: 'Ignore requests' },
+            { is_correct: false, option_text: 'Kill all threads' },
+            { is_correct: false, option_text: 'Disable interrupts' },
+          ],
+          question_type: 'MCQ',
+          stem: 'Analyze why Banker algorithm checks for a safe sequence before granting resources.',
+        }),
+      );
+      vi.spyOn(aiProviderModule, 'getAIProvider').mockReturnValue({
+        generate: generateMock,
+        name: 'ollama',
+      } as never);
+
+      await synthesizeQuestionItem({
+        blueprint: {
+          model_name: 'mistral:latest',
+          model_provider: 'ollama',
+        },
+        chunk: {
+          chunk_index: 0,
+          id: 'c1',
+          page_number: 1,
+          resource_id: 'r1',
+          text: 'Banker algorithm performs safe sequence verification prior to granting resource requests.',
+        },
+        target: {
+          bloomSlug: 'analyze',
+          difficultySlug: 'HARD',
+          sequenceNumber: 1,
+          styleSlug: 'SCENARIO',
+          topicId: 't1',
+          typeSlug: 'MCQ',
+        },
+        topicName: 'Deadlocks',
+        validationFeedback: [
+          '[GROUNDING] Low grounding alignment against cited source chunk.',
+          '[MCQ_VALIDITY] Only 3 options provided.',
+        ],
+      });
+
+      expect(generateMock).toHaveBeenCalledTimes(1);
+      const callArgs = generateMock.mock.calls[0]![0] as {
+        prompt: string;
+        temperature: number;
+      };
+      expect(callArgs.temperature).toBe(0.2);
+      expect(callArgs.prompt).toContain('Analyze (L4):');
+      expect(callArgs.prompt).toContain(
+        'PREVIOUS ATTEMPT FAILED VALIDATION — FIX THESE ISSUES:',
+      );
+      expect(callArgs.prompt).toContain('[GROUNDING] Low grounding alignment');
+      expect(callArgs.prompt).toContain('[MCQ_VALIDITY] Only 3 options');
     });
   });
 });

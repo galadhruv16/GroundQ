@@ -1,4 +1,6 @@
+import { useState, type FormEvent } from 'react';
 import { Icon } from '../../app/components/ui';
+import { Modal } from '../../components/ui/Modal';
 import type { TopicWithSubtopics } from '../../types/domain';
 import type { SelectedSubtopicRef } from './useProjectTopics';
 
@@ -10,6 +12,11 @@ export interface TopicHierarchyTreeProps {
   onCollapseAll: () => void;
   onExpandAll: () => void;
   onOpenAddSubtopic: (parentId: string) => void;
+  onRenameTopic: (
+    topicId: string,
+    name: string,
+    description: string | null,
+  ) => Promise<void> | void;
   onSearchChange: (val: string) => void;
   onSelectSubtopic: (
     moduleName: string,
@@ -20,6 +27,12 @@ export interface TopicHierarchyTreeProps {
   selectedSubtopic: SelectedSubtopicRef | null;
 }
 
+interface EditTarget {
+  description: string;
+  id: string;
+  name: string;
+}
+
 export function TopicHierarchyTree({
   collapsedModuleIds,
   filteredModules,
@@ -27,12 +40,46 @@ export function TopicHierarchyTree({
   onCollapseAll,
   onExpandAll,
   onOpenAddSubtopic,
+  onRenameTopic,
   onSearchChange,
   onSelectSubtopic,
   onToggleCollapse,
   searchFilter,
   selectedSubtopic,
 }: TopicHierarchyTreeProps) {
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const openEdit = (
+    item: { description?: string | null; id: string; name: string },
+    e: React.MouseEvent,
+  ) => {
+    e.stopPropagation();
+    setEditTarget({
+      description: item.description ?? '',
+      id: item.id,
+      name: item.name,
+    });
+  };
+
+  const handleSubmitEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const trimmedName = editTarget.name.trim();
+    if (!trimmedName) return;
+    setIsSaving(true);
+    try {
+      await onRenameTopic(
+        editTarget.id,
+        trimmedName,
+        editTarget.description.trim() || null,
+      );
+      setEditTarget(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div className="lg:col-span-7 flex flex-col gap-4">
       <div className="p-3 rounded-lg bg-surface-container-lowest shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 border border-outline-variant/30">
@@ -127,6 +174,15 @@ export function TopicHierarchyTree({
                   <span>Subtopic</span>
                 </button>
                 <button
+                  aria-label={`Edit ${module.name}`}
+                  className="p-1 rounded text-on-surface-variant hover:text-primary hover:bg-surface"
+                  onClick={(e) => openEdit(module, e)}
+                  title="Edit Module"
+                  type="button"
+                >
+                  <Icon name="edit" size={16} />
+                </button>
+                <button
                   aria-label={`Archive ${module.name}`}
                   className="p-1 rounded text-on-surface-variant hover:text-error hover:bg-surface"
                   onClick={(e) => onArchiveTopic(module.id, e)}
@@ -187,7 +243,16 @@ export function TopicHierarchyTree({
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          aria-label={`Edit ${sub.name}`}
+                          className="p-1 rounded text-outline-variant hover:text-primary transition-colors"
+                          onClick={(e) => openEdit(sub, e)}
+                          title="Edit Subtopic"
+                          type="button"
+                        >
+                          <Icon name="edit" size={14} />
+                        </button>
                         {isSelected ? (
                           <span className="text-primary font-bold">→</span>
                         ) : (
@@ -210,6 +275,94 @@ export function TopicHierarchyTree({
           </div>
         );
       })}
+
+      <Modal
+        ariaLabelledBy="edit-topic-modal-title"
+        containerClassName="w-full max-w-md p-6 flex flex-col gap-4"
+        isOpen={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+      >
+        <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
+          <h3
+            className="font-headline-md text-headline-md text-on-surface font-semibold"
+            id="edit-topic-modal-title"
+          >
+            Edit Topic
+          </h3>
+          <button
+            aria-label="Close edit topic modal"
+            className="p-1 rounded text-on-surface-variant hover:text-on-surface"
+            onClick={() => setEditTarget(null)}
+            type="button"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => void handleSubmitEdit(e)}
+        >
+          <div className="space-y-1">
+            <label
+              className="block font-label-md text-label-md text-on-surface font-medium uppercase"
+              htmlFor="edit-topic-name"
+            >
+              Topic Name
+            </label>
+            <input
+              autoFocus
+              className="w-full px-3 py-2 rounded bg-surface text-on-surface font-body-md text-body-md border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary/20"
+              id="edit-topic-name"
+              onChange={(e) =>
+                setEditTarget((prev) =>
+                  prev ? { ...prev, name: e.target.value } : null,
+                )
+              }
+              required
+              type="text"
+              value={editTarget?.name ?? ''}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              className="block font-label-md text-label-md text-on-surface font-medium uppercase"
+              htmlFor="edit-topic-description"
+            >
+              Description
+            </label>
+            <textarea
+              className="w-full px-3 py-2 rounded bg-surface text-on-surface font-body-md text-body-md border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary/20"
+              id="edit-topic-description"
+              onChange={(e) =>
+                setEditTarget((prev) =>
+                  prev ? { ...prev, description: e.target.value } : null,
+                )
+              }
+              rows={3}
+              value={editTarget?.description ?? ''}
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant/20">
+            <button
+              className="px-4 py-2 rounded bg-surface-container text-on-surface text-body-sm hover:bg-surface-container-high"
+              onClick={() => setEditTarget(null)}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="px-4 py-2 rounded bg-primary text-on-primary text-body-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+              disabled={isSaving || !editTarget?.name.trim()}
+              type="submit"
+            >
+              {isSaving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

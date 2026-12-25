@@ -28,6 +28,21 @@ export interface RawSynthesizedQuestion {
   stem: string;
 }
 
+export const BLOOM_GUIDANCE: Record<string, string> = {
+  analyze:
+    'Analyze (L4): break down mechanisms, contrast competing approaches, diagnose causes, or trace edge cases.',
+  apply:
+    'Apply (L3): calculate, solve, trace, execute, or implement a principle in a concrete new scenario.',
+  create:
+    'Create (L6): design, formulate, construct, or propose a novel architecture, proof, or protocol meeting constraints.',
+  evaluate:
+    'Evaluate (L5): critique, justify, assess, verify, or weigh trade-offs against explicit criteria.',
+  remember:
+    'Remember (L1): recall, identify, define, or state an exact concept, invariant, or terminology from the text.',
+  understand:
+    'Understand (L2): explain, summarize, interpret, classify, or distinguish concepts in your own words.',
+};
+
 export interface SynthesizeParams {
   attempt?: number;
   blueprint: Partial<BlueprintConfiguration> & {
@@ -42,6 +57,7 @@ export interface SynthesizeParams {
   priorStems?: string[];
   target: PlanTarget;
   topicName: string;
+  validationFeedback?: string[];
 }
 
 /**
@@ -248,10 +264,13 @@ CRITICAL RULES:
         .replace(/^(?:chapter|section|module|unit|\d+[.:])\s*/i, '')
         .replace(/^Module \d+[:\s-]*/i, '')
         .trim();
+      const bloomRubric =
+        BLOOM_GUIDANCE[item.target.bloomSlug.toLowerCase()] ??
+        `Bloom ${item.target.bloomSlug.toUpperCase()}`;
       const excerpt = (item.chunk?.text ?? '').slice(0, 1000);
       return `[Target #${item.target.sequenceNumber}]
 Topic: "${cleanTopic}"
-Cognitive Level: Bloom ${item.target.bloomSlug.toUpperCase()}
+Cognitive Level: ${bloomRubric}
 Difficulty: ${item.target.difficultySlug}
 Question Type: ${item.target.typeSlug}
 Style: ${item.target.styleSlug}
@@ -275,7 +294,7 @@ Source Excerpt:
     model: chosenModel,
     prompt: `${promptSystem}\n\n${promptUser}`,
     seed: dynamicSeed,
-    temperature: isLocal ? 0.35 : (blueprint.temperature ?? 0.15),
+    temperature: isLocal ? 0.2 : (blueprint.temperature ?? 0.15),
     timeoutMs,
   });
 
@@ -337,6 +356,15 @@ export async function synthesizeQuestionItem(
     ? `\n\nINSTRUCTOR PEDAGOGICAL GUIDANCE (CRITICAL DIRECTION):\n"${params.instructorGuidance.trim()}"\nYou must strictly incorporate this specific guidance into the question stem, distractors, and explanation.`
     : '';
 
+  const feedbackNotice =
+    params.validationFeedback && params.validationFeedback.length > 0
+      ? `\n\nPREVIOUS ATTEMPT FAILED VALIDATION — FIX THESE ISSUES:\n${params.validationFeedback.map((f) => `- ${f}`).join('\n')}`
+      : '';
+
+  const bloomRubric =
+    BLOOM_GUIDANCE[target.bloomSlug.toLowerCase()] ??
+    `Bloom ${target.bloomSlug.toUpperCase()}`;
+
   const chosenProvider = blueprint.model_provider || 'ollama';
   const chosenModel = resolveDefaultModel(chosenProvider, blueprint.model_name);
 
@@ -360,10 +388,10 @@ export async function synthesizeQuestionItem(
   const promptSystem = `You are an expert assessment item designer creating curriculum-grounded university exam questions.
 Generate a single rigorous question strictly adhering to:
 - Topic: "${cleanTopic}"
-- Cognitive Level: Bloom ${target.bloomSlug.toUpperCase()}
+- Cognitive Level: ${bloomRubric}
 - Difficulty: ${target.difficultySlug}
 - Question Type: ${target.typeSlug}
-- Style: ${target.styleSlug}${guidanceNotice}
+- Style: ${target.styleSlug}${guidanceNotice}${feedbackNotice}
 
 CRITICAL RULES:
 1. Return strictly valid JSON with no markdown backticks or text outside the JSON object.
@@ -382,7 +410,7 @@ ${
 }
 4. Provide a citation_anchor representing the source fact or concept supporting the question.${priorStemsNotice}`;
 
-  const charLimit = params.maxExcerptChars ?? (isLocal ? 650 : 1500);
+  const charLimit = params.maxExcerptChars ?? (isLocal ? 1000 : 1500);
   const excerpt = chunkText.slice(0, charLimit);
 
   const jsonSchemaFormat = isMcq
@@ -423,7 +451,7 @@ ${jsonSchemaFormat} `;
     prompt: `${promptSystem}\n\n${promptUser}`,
     seed: dynamicSeed,
     temperature: isLocal
-      ? (blueprint.temperature ?? 0.35)
+      ? (blueprint.temperature ?? 0.2)
       : (blueprint.temperature ?? 0.15),
     timeoutMs,
   });

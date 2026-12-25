@@ -54,6 +54,7 @@ const QUESTION_VERSION_FIELDS = `
       overall_result,
       status,
       validator_version,
+      created_at,
       validation_checks (
         id,
         check_type,
@@ -91,6 +92,27 @@ const QUESTION_DETAIL_INNER_SELECT = `
 
 function escapeIlikePattern(input: string): string {
   return input.replace(/[%_\\]/g, (char) => `\\${char}`);
+}
+
+function sortValidationRunsDesc<T extends { current_version?: unknown }>(
+  question: T,
+): T {
+  const cv = question.current_version as
+    | { validation_runs?: Array<{ created_at?: string | null }> }
+    | null
+    | undefined;
+  if (
+    cv &&
+    Array.isArray(cv.validation_runs) &&
+    cv.validation_runs.length > 1
+  ) {
+    cv.validation_runs = [...cv.validation_runs].sort((a, b) => {
+      const ta = a.created_at ? Date.parse(a.created_at) : 0;
+      const tb = b.created_at ? Date.parse(b.created_at) : 0;
+      return tb - ta;
+    });
+  }
+  return question;
 }
 
 export function registerQuestionQueryRoutes(router: Router): void {
@@ -170,7 +192,9 @@ export function registerQuestionQueryRoutes(router: Router): void {
 
       const validQuestions = (
         (questions ?? []) as unknown as Array<{ current_version?: unknown }>
-      ).filter((q) => q.current_version != null);
+      )
+        .filter((q) => q.current_version != null)
+        .map(sortValidationRunsDesc);
 
       return response.json({
         data: validQuestions,
@@ -215,7 +239,9 @@ export function registerQuestionQueryRoutes(router: Router): void {
       }
 
       return response.json({
-        data: question,
+        data: sortValidationRunsDesc(
+          question as unknown as { current_version?: unknown },
+        ),
       });
     } catch (error) {
       return next(error);

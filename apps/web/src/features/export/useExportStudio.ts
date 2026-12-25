@@ -12,6 +12,7 @@ import {
   buildWordHtml,
   getDefaultMarks,
   sanitizeExportFilename,
+  shuffleVariantBOptions,
   type ExportFontSize,
   type ExportGridFormat,
   type ExportSections,
@@ -169,7 +170,28 @@ export function useExportStudio({
     const list = questions.filter(
       (q) => selectedIds.has(q.id) && q.current_version != null,
     );
-    return shuffleVariantB ? [...list].reverse() : list;
+    if (!shuffleVariantB) return list;
+
+    return [...list].reverse().map((q) => {
+      const slug = (
+        q.current_version?.question_types?.slug || 'MCQ'
+      ).toUpperCase();
+      const opts = q.current_version?.question_options;
+      if (slug !== 'MCQ' || !opts || opts.length <= 1 || !q.current_version) {
+        return q;
+      }
+      const shuffled = shuffleVariantBOptions(opts, q.id).map((opt, idx) => ({
+        ...opt,
+        option_index: idx,
+      }));
+      return {
+        ...q,
+        current_version: {
+          ...q.current_version,
+          question_options: shuffled,
+        },
+      };
+    });
   }, [questions, selectedIds, shuffleVariantB]);
 
   const sections: ExportSections = useMemo(() => {
@@ -194,6 +216,11 @@ export function useExportStudio({
 
     return { sectionA, sectionAMarks, sectionB, sectionBMarks };
   }, [includedQuestions, questionMarks]);
+
+  const orderedQuestions = useMemo(
+    () => [...sections.sectionA, ...sections.sectionB],
+    [sections.sectionA, sections.sectionB],
+  );
 
   const totalCalculatedMarks = sections.sectionAMarks + sections.sectionBMarks;
 
@@ -268,7 +295,7 @@ export function useExportStudio({
 
   const handleExportWord = () => {
     const html = buildWordHtml({
-      includedQuestions,
+      includedQuestions: orderedQuestions,
       metadata,
       questionMarks,
       sections,
@@ -285,7 +312,7 @@ export function useExportStudio({
 
   const handleExportQTI = () => {
     const xml = buildQtiXml({
-      includedQuestions,
+      includedQuestions: orderedQuestions,
       metadata,
       questionMarks,
     });
@@ -299,7 +326,7 @@ export function useExportStudio({
 
   const handleExportJSON = () => {
     const json = buildAssessmentJson({
-      includedQuestions,
+      includedQuestions: orderedQuestions,
       metadata,
       questionMarks,
     });
@@ -334,6 +361,7 @@ export function useExportStudio({
     includeGrounding,
     includedQuestions,
     loading,
+    orderedQuestions,
     printMargin,
     proctorGuidelines,
     projectTitle,

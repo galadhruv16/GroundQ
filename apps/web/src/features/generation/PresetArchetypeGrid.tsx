@@ -4,6 +4,7 @@ import { Icon } from '../../app/components/ui';
 export interface PresetArchetypeGridProps {
   activePresetName: string;
   onApplyPyqPattern: (pattern: PyqAnalysisPattern) => void;
+  onArchivePreset: (presetId: string) => void;
   onLoadCustomPreset: (preset: Preset) => void;
   onSelectPreset: (name: string) => void;
   presets: Preset[];
@@ -14,6 +15,7 @@ export interface PresetArchetypeGridProps {
 export function PresetArchetypeGrid({
   activePresetName,
   onApplyPyqPattern,
+  onArchivePreset,
   onLoadCustomPreset,
   onSelectPreset,
   presets,
@@ -169,20 +171,22 @@ export function PresetArchetypeGrid({
         {presets
           .filter((p) => !p.is_system)
           .map((customPreset) => (
-            <button
-              className={`text-left p-4 rounded bg-surface-container-lowest flex flex-col justify-between gap-3 transition-all ${
+            <div
+              className={`rounded bg-surface-container-lowest flex items-start justify-between gap-2 p-4 transition-all ${
                 activePresetName === customPreset.name
                   ? 'shadow-md ring-2 ring-primary'
                   : 'shadow-sm hover:shadow-md'
               }`}
               key={customPreset.id}
-              onClick={() => onLoadCustomPreset(customPreset)}
-              type="button"
             >
-              <div>
+              <button
+                className="text-left flex-1 min-w-0"
+                onClick={() => onLoadCustomPreset(customPreset)}
+                type="button"
+              >
                 <div className="flex items-center gap-1.5">
                   <span
-                    className={`font-headline-sm text-headline-sm font-bold ${
+                    className={`font-headline-sm text-headline-sm font-bold truncate ${
                       activePresetName === customPreset.name
                         ? 'text-primary'
                         : 'text-on-surface'
@@ -194,8 +198,17 @@ export function PresetArchetypeGrid({
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
                   {customPreset.description || 'User-defined blueprint preset'}
                 </p>
-              </div>
-            </button>
+              </button>
+              <button
+                aria-label={`Archive preset ${customPreset.name}`}
+                className="p-1.5 rounded text-on-surface-variant hover:text-error hover:bg-surface-container transition-colors shrink-0"
+                onClick={() => onArchivePreset(customPreset.id)}
+                title="Archive Preset"
+                type="button"
+              >
+                <Icon name="archive" size={16} />
+              </button>
+            </div>
           ))}
       </div>
 
@@ -252,7 +265,7 @@ export function PresetArchetypeGrid({
             </div>
             <div className="text-body-sm leading-relaxed">
               <strong className="font-semibold">
-                Grounding Subordination Invariant (PRD §11 &amp; §25):
+                Grounding Subordination Rule:
               </strong>{' '}
               All newly synthesized questions will be grounded strictly in your
               current syllabus notes and textbooks. The PYQ pattern is utilized

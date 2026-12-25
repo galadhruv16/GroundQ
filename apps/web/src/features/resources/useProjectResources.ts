@@ -26,7 +26,7 @@ import {
   type ResourceKind,
 } from '../../types/domain';
 
-const ACCEPTED_EXTENSIONS = ['.pdf', '.docx', '.doc', '.pptx', '.ppt'];
+const ACCEPTED_EXTENSIONS = ['.pdf', '.docx', '.pptx'];
 
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0 || Number.isNaN(bytes)) return '0 B';
@@ -47,10 +47,8 @@ function getFileMimeType(file: File): string {
   if (lower.endsWith('.pdf')) return 'application/pdf';
   if (lower.endsWith('.pptx'))
     return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
   if (lower.endsWith('.docx'))
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  if (lower.endsWith('.doc')) return 'application/msword';
   return 'application/pdf';
 }
 
@@ -163,7 +161,7 @@ export function useProjectResources(
   // Inference Engine Modal
   const [isInferModalOpen, setIsInferModalOpen] = useState(false);
   const [inferProvider, setInferProvider] =
-    useState<InferenceProvider>('gemini');
+    useState<InferenceProvider>('ollama');
   const [isInferringTopics, setIsInferringTopics] = useState(false);
 
   // PYQ Pattern Analysis
@@ -410,14 +408,31 @@ export function useProjectResources(
       if (!projectId) return;
       setAnalyzingPyqResourceId(res.id);
       setPyqAnalysisError(null);
+      const engine =
+        INFERENCE_ENGINE_OPTIONS.find((e) => e.id === inferProvider) ??
+        INFERENCE_ENGINE_OPTIONS[0]!;
       try {
         const resPayload = await apiRequest<{ data?: PyqAnalysisPattern }>(
           `/projects/${projectId}/resources/${res.id}/analyze-pyq`,
-          { method: 'POST', requireAuth: true },
+          {
+            body: JSON.stringify({
+              bypass_cache: true,
+              model: engine.model,
+              provider: engine.id,
+            }),
+            method: 'POST',
+            requireAuth: true,
+          },
         );
         if (resPayload?.data) {
           setActivePyqPattern(resPayload.data);
           setShowPyqBlueprintModal(true);
+          if (resPayload.data.is_fallback) {
+            showToast(
+              `PYQ analysis used heuristic fallback (${resPayload.data.fallback_reason || 'model unavailable'}).`,
+              'info',
+            );
+          }
         } else {
           setPyqAnalysisError(
             `No blueprint pattern was returned for "${res.original_filename}".`,
@@ -435,7 +450,7 @@ export function useProjectResources(
         setAnalyzingPyqResourceId(null);
       }
     },
-    [projectId],
+    [inferProvider, projectId, showToast],
   );
 
   const handleStartTopicInference = useCallback(async () => {
@@ -445,7 +460,13 @@ export function useProjectResources(
       INFERENCE_ENGINE_OPTIONS.find((e) => e.id === inferProvider) ??
       INFERENCE_ENGINE_OPTIONS[0]!;
     try {
-      await apiRequest(`/projects/${projectId}/topics/infer`, {
+      const inferPayload = await apiRequest<{
+        data?: {
+          fallback_reason?: string;
+          is_fallback?: boolean;
+          model_used?: string;
+        };
+      }>(`/projects/${projectId}/topics/infer`, {
         body: JSON.stringify({
           model_name: engine.model,
           model_provider: engine.id,
@@ -454,6 +475,13 @@ export function useProjectResources(
         requireAuth: true,
       });
       setIsInferModalOpen(false);
+      if (inferPayload?.data?.is_fallback) {
+        showToast(
+          `Topic extraction used heuristic fallback (${inferPayload.data.fallback_reason || 'model unavailable'}).`,
+          'info',
+        );
+        return;
+      }
       navigate(`/app/projects/${projectId}/topics`);
     } catch (err: unknown) {
       showToast(
@@ -501,19 +529,6 @@ export function useProjectResources(
     [loadData, projectId, showToast],
   );
 
-  const handleCancelProcessingLocally = useCallback(
-    (id: string) => {
-      setResources((prev) => {
-        const next = prev.map((r) =>
-          r.id === id ? { ...r, status: 'READY_TO_PROCESS' as const } : r,
-        );
-        if (projectId) updateProjectCache(projectId, { resources: next });
-        return next;
-      });
-    },
-    [projectId],
-  );
-
   const handleArchiveResource = useCallback(
     async (id: string) => {
       try {
@@ -547,7 +562,7 @@ export function useProjectResources(
 
     if (!isValid) {
       setUploadError(
-        'Supported formats: selectable digital PDF, DOCX/DOC documents, and PPTX/PPT presentations.',
+        'Supported formats: selectable digital PDF, DOCX documents, and PPTX presentations.',
       );
       return;
     }
@@ -556,7 +571,7 @@ export function useProjectResources(
       return;
     }
 
-    if (lower.endsWith('.pptx') || lower.endsWith('.ppt')) {
+    if (lower.endsWith('.pptx')) {
       setUploadKind('PRESENTATION');
     }
 
@@ -732,7 +747,6 @@ export function useProjectResources(
     filteredResources,
     handleAnalyzePyq,
     handleArchiveResource,
-    handleCancelProcessingLocally,
     handleCopyChecksum,
     handleExportManifest,
     handleFileDrop,

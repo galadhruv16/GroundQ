@@ -144,7 +144,7 @@ export function TopicTargetsSection({
                     </div>
                     <div className="flex items-center gap-2 shrink-0 font-label-sm text-label-sm">
                       <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-semibold shadow-sm">
-                        {module.chunk_count ?? 12} chunks locked
+                        {module.chunk_count ?? 0} chunks locked
                       </span>
                       <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold">
                         {isModuleChecked ? `${weight}%` : '0%'}

@@ -1,9 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { defaultAIProvider } from '../ai/providers/ollama-provider.js';
 import { HttpError } from '../lib/http-error.js';
 import {
+  DISTRACTOR_SIMILARITY_MAX,
+  DISTRACTOR_SIMILARITY_MIN,
   evaluateBloomAndStyleAlignment,
+  evaluateDistractorQuality,
   evaluateGrounding,
   validateStructureAndMcq,
+  type DistractorCosineScore,
 } from './validation/checks.js';
 import { evaluateSemanticDuplicate } from './validation/duplicate-detector.js';
 import { persistValidationOutcome } from './validation/persistence.js';
@@ -26,18 +31,22 @@ import {
 } from './validation/types.js';
 
 export {
+  DISTRACTOR_SIMILARITY_MAX,
+  DISTRACTOR_SIMILARITY_MIN,
   DUPLICATE_REVIEW_THRESHOLD,
   DUPLICATE_THRESHOLD,
   VALIDATOR_VERSION,
   computeCosineSimilarity,
   computeLexicalSimilarity,
   evaluateBloomAndStyleAlignment,
+  evaluateDistractorQuality,
   evaluateGrounding,
   evaluateSemanticDuplicate,
   persistValidationOutcome,
   tokenizeContent,
   validateStructureAndMcq,
   type CheckResultStatus,
+  type DistractorCosineScore,
   type DuplicateDecision,
   type DuplicateEvaluationResult,
   type PriorQuestionItem,
@@ -85,6 +94,35 @@ export async function validateQuestionCandidate(params: {
     questionType: params.questionType,
     stem: params.stem,
   });
+
+  if (
+    params.questionType.toUpperCase() === 'MCQ' &&
+    params.useEmbeddings &&
+    mcqCheck.result !== 'FAIL'
+  ) {
+    const distractorQuality = await evaluateDistractorQuality({
+      embedFn: params.embedFn ?? ((text) => defaultAIProvider.embed(text)),
+      embeddingCache: params.embeddingCache,
+      options: params.options,
+      questionType: params.questionType,
+      useEmbeddings: params.useEmbeddings,
+    });
+    if (distractorQuality.scores.length > 0) {
+      mcqCheck.evidence = {
+        ...(mcqCheck.evidence ?? {}),
+        distractor_cosine_scores: distractorQuality.scores,
+      };
+      if (
+        distractorQuality.result === 'WARNING' &&
+        mcqCheck.result === 'PASS'
+      ) {
+        mcqCheck.result = 'WARNING';
+        mcqCheck.score = Math.min(mcqCheck.score ?? 1.0, 0.72);
+        mcqCheck.reason =
+          `${mcqCheck.reason} ${distractorQuality.reason ?? ''}`.trim();
+      }
+    }
+  }
 
   const { bloomCheck, styleCheck } = evaluateBloomAndStyleAlignment({
     questionType: params.questionType,

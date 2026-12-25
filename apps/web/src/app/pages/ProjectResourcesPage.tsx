@@ -182,7 +182,6 @@ export function ProjectResourcesPage({
                 analyzingPyqResourceId={res.analyzingPyqResourceId}
                 onAnalyzePyq={(item) => void res.handleAnalyzePyq(item)}
                 onArchive={(id) => void res.handleArchiveResource(id)}
-                onCancelProcessing={res.handleCancelProcessingLocally}
                 onSelectResource={res.setSelectedDrawerResource}
                 onStartProcessing={(id) => void res.handleStartProcessing(id)}
                 resources={res.filteredResources}

@@ -4,6 +4,7 @@ import {
   buildQtiXml,
   buildWordHtml,
   getDefaultMarks,
+  shuffleVariantBOptions,
   type ExportMetadata,
 } from '../src/features/export/export-serializers';
 import type { QuestionItem } from '../src/types/domain';
@@ -137,5 +138,73 @@ describe('export-serializers', () => {
     };
     expect(parsed.questions[0]?.marks).toBe(6);
     expect(parsed.questions[0]?.grounding).toBeNull();
+  });
+
+  it('orders Word answer-key strictly as Section A + Section B on interleaved inputs', () => {
+    const shortQ = (id: string, text: string): QuestionItem => ({
+      current_version: {
+        question_text: text,
+        question_types: { name: 'Short Answer', slug: 'SHORT_ANSWER' },
+      },
+      id,
+      sort_order: 1,
+      status: 'ACCEPTED',
+    });
+    const mcqQ = (id: string, text: string): QuestionItem => ({
+      current_version: {
+        question_options: [
+          { id: `${id}-a`, is_correct: false, option_text: 'Wrong' },
+          { id: `${id}-b`, is_correct: true, option_text: 'Right' },
+        ],
+        question_text: text,
+        question_types: { name: 'Multiple Choice', slug: 'MCQ' },
+      },
+      id,
+      sort_order: 2,
+      status: 'ACCEPTED',
+    });
+
+    const sa1 = shortQ('sa1', 'Short Answer Alpha');
+    const m1 = mcqQ('m1', 'MCQ First');
+    const sa2 = shortQ('sa2', 'Short Answer Beta');
+    const m2 = mcqQ('m2', 'MCQ Second');
+
+    const html = buildWordHtml({
+      includedQuestions: [sa1, m1, sa2, m2], // raw interleaved order
+      metadata: sampleMetadata,
+      questionMarks: {},
+      sections: {
+        sectionA: [m1, m2],
+        sectionAMarks: 8,
+        sectionB: [sa1, sa2],
+        sectionBMarks: 10,
+      },
+      viewMode: 'answer-key',
+    });
+
+    const idxM1 = html.indexOf('MCQ First');
+    const idxM2 = html.indexOf('MCQ Second');
+    const idxSA1 = html.indexOf('Short Answer Alpha');
+    const idxSA2 = html.indexOf('Short Answer Beta');
+    expect(idxM1).toBeGreaterThan(-1);
+    expect(idxM1).toBeLessThan(idxM2);
+    expect(idxM2).toBeLessThan(idxSA1);
+    expect(idxSA1).toBeLessThan(idxSA2);
+  });
+
+  it('deterministically shuffles Variant B MCQ options while preserving is_correct text', () => {
+    const options = [
+      { id: '1', is_correct: false, option_text: 'Alpha' },
+      { id: '2', is_correct: true, option_text: 'Beta (Correct)' },
+      { id: '3', is_correct: false, option_text: 'Gamma' },
+      { id: '4', is_correct: false, option_text: 'Delta' },
+    ];
+    const run1 = shuffleVariantBOptions(options, 'q-variant-seed-99');
+    const run2 = shuffleVariantBOptions(options, 'q-variant-seed-99');
+    expect(run1).toEqual(run2);
+    expect(run1.find((o) => o.is_correct)?.option_text).toBe('Beta (Correct)');
+    // Verify original array is not mutated
+    expect(options[0]?.option_text).toBe('Alpha');
+    expect(run1.map((o) => o.id).sort()).toEqual(['1', '2', '3', '4']);
   });
 });

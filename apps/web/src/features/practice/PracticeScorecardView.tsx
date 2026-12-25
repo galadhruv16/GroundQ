@@ -51,13 +51,19 @@ export function PracticeScorecardView({
         <div className="flex items-center space-x-6 bg-[#f8fafc] border border-[#e2e8f0] rounded-xl p-4 lg:p-6 shrink-0">
           <div className="flex flex-col text-right">
             <span className="font-mono text-xs text-[#64748b] uppercase tracking-wider">
-              Total Score
+              {evaluation.pendingSelfReviewCount > 0
+                ? 'Total Score (Auto-Graded)'
+                : 'Total Score'}
             </span>
             <span className="text-3xl lg:text-4xl font-bold font-mono text-[#3157d5]">
-              {evaluation.percent}%
+              {evaluation.autoGradableCount > 0
+                ? `${evaluation.percent}%`
+                : '—'}
             </span>
             <span className="text-xs font-mono text-[#64748b]">
-              {evaluation.earnedMarks} / {evaluation.totalMarks} Marks
+              {evaluation.autoGradableCount > 0
+                ? `${evaluation.earnedMarks} / ${evaluation.totalMarks} Marks`
+                : 'No MCQ items'}
             </span>
           </div>
           <div className="h-12 w-px bg-[#cbd5e1]" />
@@ -69,11 +75,28 @@ export function PracticeScorecardView({
               {evaluation.gradeLabel}
             </span>
             <span className="text-xs text-[#059669] font-mono font-medium">
-              {evaluation.correctCount} of {evaluation.totalCount} Correct
+              {evaluation.correctCount} of {evaluation.autoGradableCount}{' '}
+              {evaluation.pendingSelfReviewCount > 0
+                ? 'Auto-Graded Correct'
+                : 'Correct'}
             </span>
           </div>
         </div>
       </div>
+
+      {evaluation.pendingSelfReviewCount > 0 && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 text-sm">
+          <Icon name="alert" size={18} />
+          <p>
+            <strong>
+              {evaluation.pendingSelfReviewCount} written response
+              {evaluation.pendingSelfReviewCount === 1 ? '' : 's'}
+            </strong>{' '}
+            excluded from automated MCQ scoring and pending self-review against
+            the model answer and rubric below.
+          </p>
+        </div>
+      )}
 
       {/* Cognitive Taxonomy Mastery Matrix */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -134,19 +157,22 @@ export function PracticeScorecardView({
         <div className="flex flex-col gap-6">
           {questions.map((q, idx) => {
             const opts = normalizeQuestionOptions(q);
+            const isSubjective = opts.length === 0;
             const studentAnsId = selectedAnswers[q.id];
             const correctOpt = opts.find((o) => o.is_correct);
-            const isCorrect = Boolean(
-              correctOpt && studentAnsId === correctOpt.id,
-            );
+            const isCorrect =
+              !isSubjective &&
+              Boolean(correctOpt && studentAnsId === correctOpt.id);
             const sourceRef = q.current_version?.question_source_refs?.[0];
 
             return (
               <article
                 className={`p-5 rounded-xl border transition-all ${
-                  isCorrect
-                    ? 'bg-[#f0fdf4]/40 border-[#bbf7d0]'
-                    : 'bg-[#fef2f2]/40 border-[#fecaca]'
+                  isSubjective
+                    ? 'bg-amber-50/40 border-amber-200'
+                    : isCorrect
+                      ? 'bg-[#f0fdf4]/40 border-[#bbf7d0]'
+                      : 'bg-[#fef2f2]/40 border-[#fecaca]'
                 }`}
                 key={q.id}
               >
@@ -158,11 +184,18 @@ export function PracticeScorecardView({
                     <span className="px-2 py-0.5 rounded bg-white text-[#475569] font-mono text-[11px] border border-[#e2e8f0]">
                       {q.current_version?.bloom_levels?.name || 'Cognitive'}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-white text-[#475569] font-mono text-[11px] border border-[#e2e8f0]">
-                      4 Marks
-                    </span>
+                    {!isSubjective && (
+                      <span className="px-2 py-0.5 rounded bg-white text-[#475569] font-mono text-[11px] border border-[#e2e8f0]">
+                        4 Marks
+                      </span>
+                    )}
                   </div>
-                  {isCorrect ? (
+                  {isSubjective ? (
+                    <span className="flex items-center space-x-1 text-amber-800 font-mono text-xs font-semibold">
+                      <Icon name="alert" size={14} />
+                      <span>Pending Self-Review</span>
+                    </span>
+                  ) : isCorrect ? (
                     <span className="flex items-center space-x-1 text-[#059669] font-mono text-xs font-semibold">
                       <Icon name="checkCircle" size={14} />
                       <span>Correct (+4 Marks)</span>
@@ -180,46 +213,55 @@ export function PracticeScorecardView({
                     '(Draft question version)'}
                 </p>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4 font-mono text-xs">
-                  {opts.map((opt, oIdx) => {
-                    const letter = String.fromCharCode(65 + oIdx);
-                    const isSelected = opt.id === studentAnsId;
-                    const isAnswer = opt.is_correct;
+                {!isSubjective && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4 font-mono text-xs">
+                    {opts.map((opt, oIdx) => {
+                      const letter = String.fromCharCode(65 + oIdx);
+                      const isSelected = opt.id === studentAnsId;
+                      const isAnswer = opt.is_correct;
 
-                    let badgeClass = 'bg-white border-[#e2e8f0] text-[#334155]';
-                    if (isAnswer) {
-                      badgeClass =
-                        'bg-[#ecfdf5] border-[#10b981] text-[#065f46] font-semibold';
-                    } else if (isSelected && !isAnswer) {
-                      badgeClass =
-                        'bg-[#fef2f2] border-[#ef4444] text-[#991b1b]';
-                    }
+                      let badgeClass =
+                        'bg-white border-[#e2e8f0] text-[#334155]';
+                      if (isAnswer) {
+                        badgeClass =
+                          'bg-[#ecfdf5] border-[#10b981] text-[#065f46] font-semibold';
+                      } else if (isSelected && !isAnswer) {
+                        badgeClass =
+                          'bg-[#fef2f2] border-[#ef4444] text-[#991b1b]';
+                      }
 
-                    return (
-                      <div
-                        className={`p-2.5 rounded-lg border flex items-start space-x-2 ${badgeClass}`}
-                        key={opt.id}
-                      >
-                        <span className="font-bold shrink-0">[{letter}]</span>
-                        <span className="flex-1 font-sans">
-                          {opt.option_text}
-                        </span>
-                        {isAnswer && (
-                          <span className="text-[10px] font-bold text-[#059669] uppercase tracking-wider shrink-0">
-                            ✓ Correct
+                      return (
+                        <div
+                          className={`p-2.5 rounded-lg border flex items-start space-x-2 ${badgeClass}`}
+                          key={opt.id}
+                        >
+                          <span className="font-bold shrink-0">[{letter}]</span>
+                          <span className="flex-1 font-sans">
+                            {opt.option_text}
                           </span>
-                        )}
-                        {isSelected && !isAnswer && (
-                          <span className="text-[10px] font-bold text-[#dc2626] uppercase tracking-wider shrink-0">
-                            ✕ Your Choice
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                          {isAnswer && (
+                            <span className="text-[10px] font-bold text-[#059669] uppercase tracking-wider shrink-0">
+                              ✓ Correct
+                            </span>
+                          )}
+                          {isSelected && !isAnswer && (
+                            <span className="text-[10px] font-bold text-[#dc2626] uppercase tracking-wider shrink-0">
+                              ✕ Your Choice
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="bg-white/80 rounded-lg p-3 border border-black/5 flex flex-col gap-1.5 text-xs">
+                  {isSubjective && q.current_version?.model_answer && (
+                    <div className="text-[#334155]">
+                      <strong className="text-[#0f172a]">Model Answer:</strong>{' '}
+                      {q.current_version.model_answer}
+                    </div>
+                  )}
                   {q.current_version?.explanation && (
                     <div className="text-[#334155]">
                       <strong className="text-[#0f172a]">

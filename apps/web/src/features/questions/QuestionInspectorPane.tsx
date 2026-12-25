@@ -5,8 +5,10 @@ import type { QuestionItem } from '../../types/domain';
 export interface QuestionInspectorPaneProps {
   activeQuestion: QuestionItem | null;
   isRevalidating: boolean;
+  onArchiveQuestion: (id: string) => void;
   onOpenEditModal: () => void;
   onOpenTweakDrawer: (q: QuestionItem) => void;
+  onOpenVersionHistory: () => void;
   onRevalidate: () => void;
   onToggleAnswer: () => void;
   onToggleGrounding: () => void;
@@ -19,8 +21,10 @@ export interface QuestionInspectorPaneProps {
 export function QuestionInspectorPane({
   activeQuestion,
   isRevalidating,
+  onArchiveQuestion,
   onOpenEditModal,
   onOpenTweakDrawer,
+  onOpenVersionHistory,
   onRevalidate,
   onToggleAnswer,
   onToggleGrounding,
@@ -107,6 +111,15 @@ export function QuestionInspectorPane({
               <span>AVAILABLE</span>
             </span>
           )}
+
+          <button
+            className="px-2.5 py-1 rounded bg-white hover:bg-[#f1f5f9] border border-[#cbd5e1] text-[#334155] font-medium text-xs flex items-center space-x-1.5 transition-colors shadow-sm"
+            onClick={onOpenVersionHistory}
+            type="button"
+          >
+            <Icon name="replay" size={14} />
+            <span>History</span>
+          </button>
 
           <button
             className="px-2.5 py-1 rounded bg-white hover:bg-[#f1f5f9] border border-[#cbd5e1] text-[#0f172a] font-medium text-xs flex items-center space-x-1.5 transition-colors shadow-sm"
@@ -446,6 +459,15 @@ export function QuestionInspectorPane({
           >
             <Icon name="alert" size={14} />
             <span>Flag</span>
+          </button>
+
+          <button
+            className="px-2.5 py-1.5 rounded bg-white hover:bg-slate-100 border border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a] font-medium flex items-center space-x-1.5 transition-colors shadow-sm"
+            onClick={() => onArchiveQuestion(activeQuestion.id)}
+            type="button"
+          >
+            <Icon name="archive" size={14} />
+            <span>Archive</span>
           </button>
 
           {activeQuestion.status === 'ACCEPTED' ? (

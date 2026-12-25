@@ -20,44 +20,50 @@ export class DatabasePersistenceError extends Error {
 }
 
 /**
- * Recalculates and updates accepted_count and review_count on a generation run
- * using parallel count queries.
+ * Recalculates and updates accepted_count and review_count on a generation run.
+ * Keeps accepted_count aligned with generation-time semantics (total non-archived
+ * questions produced by the run) and review_count = max(0, requested_count - accepted_count),
+ * so curating question statuses never clobbers generation completion badges.
  */
 export async function updateRunCounters(
   client: SupabaseClient,
   runId: string,
 ): Promise<void> {
-  const [acceptedRes, reviewRes] = await Promise.all([
+  const [runRes, generatedRes] = await Promise.all([
+    client
+      .from('generation_runs')
+      .select('requested_count')
+      .eq('id', runId)
+      .maybeSingle(),
     client
       .from('questions')
       .select('id', { count: 'exact', head: true })
       .eq('generation_run_id', runId)
-      .eq('status', 'ACCEPTED')
-      .is('archived_at', null),
-    client
-      .from('questions')
-      .select('id', { count: 'exact', head: true })
-      .eq('generation_run_id', runId)
-      .eq('status', 'AVAILABLE')
       .is('archived_at', null),
   ]);
 
-  if (acceptedRes.error) {
+  if (runRes.error) {
     throw new Error(
-      `Failed to count accepted questions for run ${runId}: ${acceptedRes.error.message}`,
+      `Failed to fetch generation run ${runId}: ${runRes.error.message}`,
     );
   }
-  if (reviewRes.error) {
+  if (generatedRes.error) {
     throw new Error(
-      `Failed to count review questions for run ${runId}: ${reviewRes.error.message}`,
+      `Failed to count generated questions for run ${runId}: ${generatedRes.error.message}`,
     );
   }
+
+  const generatedCount = generatedRes.count ?? 0;
+  const requestedCount =
+    typeof runRes.data?.requested_count === 'number'
+      ? runRes.data.requested_count
+      : generatedCount;
 
   const { error: updateErr } = await client
     .from('generation_runs')
     .update({
-      accepted_count: acceptedRes.count ?? 0,
-      review_count: reviewRes.count ?? 0,
+      accepted_count: generatedCount,
+      review_count: Math.max(0, requestedCount - generatedCount),
     })
     .eq('id', runId);
 
@@ -150,20 +156,7 @@ export async function persistGeneratedQuestion(params: {
   }
   const versionId = vData.id;
 
-  // 3. Update current_version_id on question
-  const { error: curVerErr } = await client
-    .from('questions')
-    .update({ current_version_id: versionId })
-    .eq('id', questionId);
-
-  if (curVerErr) {
-    throw new DatabasePersistenceError(
-      `Failed to set current_version_id: ${curVerErr.message}`,
-      curVerErr,
-    );
-  }
-
-  // 4. Persist already-shuffled MCQ options in exact deterministic order (no double-shuffle)
+  // 3. Persist already-shuffled MCQ options in exact deterministic order (no double-shuffle)
   const persistedOptions = item.options?.map((opt, idx) => ({
     explanation: opt.explanation || null,
     is_correct: Boolean(opt.is_correct),
@@ -189,7 +182,7 @@ export async function persistGeneratedQuestion(params: {
 
   const computedGroundingScore = validationSummary?.groundingScore ?? 0.5;
 
-  // 5. Insert source reference with computed grounding relevance score
+  // 4. Insert source reference with computed grounding relevance score
   if (selectedChunkId) {
     const { error: refErr } = await client.from('question_source_refs').insert({
       chunk_id: selectedChunkId,
@@ -205,7 +198,7 @@ export async function persistGeneratedQuestion(params: {
     }
   }
 
-  // 6. Record validation run, multi-gate checks, and semantic duplicate matches
+  // 5. Record validation run, multi-gate checks, and semantic duplicate matches
   if (validationSummary) {
     await persistValidationOutcome({
       client,
@@ -230,6 +223,19 @@ export async function persistGeneratedQuestion(params: {
       questionVersionId: versionId,
       summary: fallbackSummary,
     });
+  }
+
+  // 6. Publish current_version_id ONLY after options, source refs, and validation are persisted
+  const { error: curVerErr } = await client
+    .from('questions')
+    .update({ current_version_id: versionId })
+    .eq('id', questionId);
+
+  if (curVerErr) {
+    throw new DatabasePersistenceError(
+      `Failed to set current_version_id: ${curVerErr.message}`,
+      curVerErr,
+    );
   }
 
   return {

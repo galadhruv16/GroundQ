@@ -41,6 +41,34 @@ export function sanitizeExportFilename(title: string): string {
   return cleaned || 'GroundQ_Assessment';
 }
 
+/**
+ * Deterministically shuffles MCQ options for Variant B using a seeded LCG PRNG.
+ * Preserves every option object and its `is_correct` flag without mutating input.
+ */
+export function shuffleVariantBOptions<T>(
+  options: T[],
+  seedString: string,
+): T[] {
+  if (options.length <= 1) return [...options];
+  let seed = 0;
+  for (let i = 0; i < seedString.length; i++) {
+    seed = (Math.imul(seed, 31) + seedString.charCodeAt(i)) >>> 0;
+  }
+  if (seed === 0) seed = 0x9e3779b9;
+
+  const copy = [...options];
+  const nextRand = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+  }
+  return copy;
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -123,7 +151,10 @@ export function buildWordHtml(params: {
     }
   } else {
     bodyParts.push(`<h3>Confidential Instructor Answer Key &amp; Rubric</h3>`);
-    includedQuestions.forEach((q, idx) => {
+    const sectionOrder = [...sections.sectionA, ...sections.sectionB];
+    const answerKeyQuestions =
+      sectionOrder.length > 0 ? sectionOrder : includedQuestions;
+    answerKeyQuestions.forEach((q, idx) => {
       const marks =
         questionMarks[q.id] ??
         getDefaultMarks(q.current_version?.question_types?.slug);

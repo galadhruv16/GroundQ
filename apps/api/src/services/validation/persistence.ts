@@ -52,7 +52,12 @@ export async function persistValidationOutcome(params: {
     );
   }
 
+  const shouldRecordDuplicate =
+    summary.duplicate.decision === 'DUPLICATE' ||
+    summary.duplicate.decision === 'REVIEW';
+
   if (
+    shouldRecordDuplicate &&
     summary.duplicate.matchedVersionId &&
     summary.duplicate.matchedVersionId !== questionVersionId
   ) {

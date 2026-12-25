@@ -7,6 +7,7 @@ import { EditQuestionVersionModal } from '../../features/questions/EditQuestionV
 import { QuestionFeedList } from '../../features/questions/QuestionFeedList';
 import { QuestionFiltersSidebar } from '../../features/questions/QuestionFiltersSidebar';
 import { QuestionInspectorPane } from '../../features/questions/QuestionInspectorPane';
+import { QuestionVersionHistoryModal } from '../../features/questions/QuestionVersionHistoryModal';
 import { RegenerateTweakDrawer } from '../../features/questions/RegenerateTweakDrawer';
 import { useQuestionsBank } from '../../features/questions/useQuestionsBank';
 import type { QuestionItem } from '../../types/domain';
@@ -129,8 +130,10 @@ export function ProjectQuestionsPage({
         <QuestionInspectorPane
           activeQuestion={qb.activeQuestion}
           isRevalidating={qb.isRevalidating}
+          onArchiveQuestion={(id) => void qb.handleArchiveQuestion(id)}
           onOpenEditModal={qb.handleOpenEditModal}
           onOpenTweakDrawer={qb.handleOpenTweakDrawer}
+          onOpenVersionHistory={() => void qb.handleOpenVersionHistory()}
           onRevalidate={() => void qb.handleRevalidateQuestion()}
           onToggleAnswer={() => qb.setShowAnswer((p) => !p)}
           onToggleGrounding={() => qb.setShowGrounding((p) => !p)}
@@ -192,6 +195,22 @@ export function ProjectQuestionsPage({
         onExecute={() => void qb.handleExecuteBulkRegenerate()}
         onGuidanceChange={qb.setBulkRegenGuidance}
         selectedCount={qb.bulkSelectedIds.size}
+      />
+
+      <QuestionVersionHistoryModal
+        currentVersionNumber={
+          qb.activeQuestion?.current_version?.version_number
+        }
+        error={qb.versionHistoryError}
+        isLoading={qb.isLoadingVersionHistory}
+        isOpen={qb.isVersionHistoryOpen}
+        onClose={() => qb.setIsVersionHistoryOpen(false)}
+        questionLabel={
+          qb.activeQuestion
+            ? `Question #${String(qb.activeQuestion.sort_order).padStart(2, '0')}`
+            : undefined
+        }
+        versions={qb.versionHistoryItems}
       />
 
       <ToastBanner onDismiss={qb.dismissToast} toast={qb.toast} />

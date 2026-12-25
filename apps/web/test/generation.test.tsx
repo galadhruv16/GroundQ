@@ -1,8 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Preset } from '@groundq/contracts';
 import { ProjectGenerationPage } from '../src/app/pages/ProjectGenerationPage';
 import { rebalancePercentages } from '../src/app/utils/distribution';
+import { PresetArchetypeGrid } from '../src/features/generation/PresetArchetypeGrid';
+import { TopicTargetsSection } from '../src/features/generation/TopicTargetsSection';
+import {
+  computeActiveTopicMap,
+  matchPyqTopicDistribution,
+} from '../src/features/generation/useGenerationStudio';
+import type { TopicWithSubtopics } from '../src/types/domain';
 
 function renderGenerationPage(
   projectId = '123e4567-e89b-12d3-a456-426614174000',
@@ -75,7 +83,9 @@ describe('ProjectGenerationPage', () => {
 
     // Invariants
     expect(screen.getByText('Duplicate Prevention Policy')).toBeInTheDocument();
-    expect(screen.getByText('Grounding Citation Anchors')).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Require grounding citation anchors/i),
+    ).not.toBeInTheDocument();
   });
 
   it('renders the Cockpit Controller and generation launcher', () => {
@@ -265,5 +275,241 @@ describe('ProjectGenerationPage', () => {
     // Clicking Comparative Case activates it
     fireEvent.click(comparativeBtn);
     expect(comparativeBtn.textContent).toContain('✓');
+  });
+
+  it('computeActiveTopicMap splits parent weights evenly without phantom 25 subtopic weights', () => {
+    const sampleTopics: TopicWithSubtopics[] = [
+      {
+        archived_at: null,
+        chunk_count: 10,
+        created_at: '2026-10-01T00:00:00Z',
+        description: null,
+        id: 'mod-a',
+        is_active: true,
+        name: 'Operating Systems',
+        parent_id: null,
+        project_id: 'p1',
+        sort_order: 1,
+        source: 'INFERRED',
+        subtopics: [
+          {
+            archived_at: null,
+            chunk_count: 5,
+            created_at: '2026-10-01T00:00:00Z',
+            description: null,
+            id: 'sub-a1',
+            is_active: true,
+            name: 'CPU Scheduling',
+            parent_id: 'mod-a',
+            project_id: 'p1',
+            sort_order: 1,
+            source: 'INFERRED',
+            updated_at: '2026-10-01T00:00:00Z',
+          },
+          {
+            archived_at: null,
+            chunk_count: 5,
+            created_at: '2026-10-01T00:00:00Z',
+            description: null,
+            id: 'sub-a2',
+            is_active: true,
+            name: 'Virtual Memory',
+            parent_id: 'mod-a',
+            project_id: 'p1',
+            sort_order: 2,
+            source: 'INFERRED',
+            updated_at: '2026-10-01T00:00:00Z',
+          },
+        ],
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+      {
+        archived_at: null,
+        chunk_count: 6,
+        created_at: '2026-10-01T00:00:00Z',
+        description: null,
+        id: 'mod-b',
+        is_active: true,
+        name: 'Deadlocks',
+        parent_id: null,
+        project_id: 'p1',
+        sort_order: 2,
+        source: 'INFERRED',
+        subtopics: [
+          {
+            archived_at: null,
+            chunk_count: 6,
+            created_at: '2026-10-01T00:00:00Z',
+            description: null,
+            id: 'sub-b1',
+            is_active: true,
+            name: "Banker's Algorithm",
+            parent_id: 'mod-b',
+            project_id: 'p1',
+            sort_order: 1,
+            source: 'INFERRED',
+            updated_at: '2026-10-01T00:00:00Z',
+          },
+        ],
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+    ];
+
+    const map = computeActiveTopicMap(
+      sampleTopics,
+      new Set(['mod-a', 'sub-a1', 'sub-a2', 'mod-b', 'sub-b1']),
+      { 'mod-a': 70, 'mod-b': 30 },
+    );
+
+    expect(map).toEqual({
+      'sub-a1': 35,
+      'sub-a2': 35,
+      'sub-b1': 30,
+    });
+    expect(Object.values(map).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('matchPyqTopicDistribution matches PYQ keys to project topics and normalizes to 100', () => {
+    const sampleTopics: TopicWithSubtopics[] = [
+      {
+        archived_at: null,
+        chunk_count: 10,
+        created_at: '2026-10-01T00:00:00Z',
+        description: null,
+        id: 'mod-1',
+        is_active: true,
+        name: 'Memory Management',
+        parent_id: null,
+        project_id: 'p1',
+        sort_order: 1,
+        source: 'INFERRED',
+        subtopics: [],
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+      {
+        archived_at: null,
+        chunk_count: 10,
+        created_at: '2026-10-01T00:00:00Z',
+        description: null,
+        id: 'mod-2',
+        is_active: true,
+        name: 'Deadlock Avoidance',
+        parent_id: null,
+        project_id: 'p1',
+        sort_order: 2,
+        source: 'INFERRED',
+        subtopics: [],
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+    ];
+
+    const match = matchPyqTopicDistribution(
+      {
+        'Deadlock Avoidance & Recovery': 60,
+        'Virtual Memory Management': 20,
+        'Unrelated Quantum Optics': 20,
+      },
+      sampleTopics,
+    );
+
+    expect(match).not.toBeNull();
+    expect(match?.matchedIds.sort()).toEqual(['mod-1', 'mod-2']);
+    expect(match?.normalizedWeights).toEqual({ 'mod-1': 25, 'mod-2': 75 });
+
+    // No match returns null so caller preserves existing selection
+    expect(
+      matchPyqTopicDistribution({ 'Quantum Optics': 100 }, sampleTopics),
+    ).toBeNull();
+  });
+
+  it('displays 0 chunks locked (not fake 12) when module.chunk_count is undefined', () => {
+    const topicWithoutCount: TopicWithSubtopics[] = [
+      {
+        archived_at: null,
+        created_at: '2026-10-01T00:00:00Z',
+        description: null,
+        id: 'mod-zero',
+        is_active: true,
+        name: 'Empty Module',
+        parent_id: null,
+        project_id: 'p1',
+        sort_order: 1,
+        source: 'USER_DEFINED',
+        subtopics: [],
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+    ];
+
+    render(
+      <BrowserRouter>
+        <TopicTargetsSection
+          collapsedModuleIds={{}}
+          isLoading={false}
+          onSelectTopicIdsChange={() => {}}
+          onToggleCollapse={() => {}}
+          onTopicWeightChange={() => {}}
+          projectId="p1"
+          selectedTopicIds={new Set(['mod-zero'])}
+          topicWeights={{ 'mod-zero': 100 }}
+          topics={topicWithoutCount}
+          totalSubtopicsCount={0}
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('0 chunks locked')).toBeInTheDocument();
+    expect(screen.queryByText('12 chunks locked')).not.toBeInTheDocument();
+  });
+
+  it('renders archive button for custom presets and calls onArchivePreset without loading preset', () => {
+    const onArchivePreset = vi.fn();
+    const onLoadCustomPreset = vi.fn();
+    const customPreset: Preset = {
+      archived_at: null,
+      configuration: {
+        bloom: { analyze: 100 },
+        difficulty: { hard: 100 },
+        duplicate_policy: 'PREVENT',
+        model_name: 'mistral:latest',
+        model_provider: 'ollama',
+        question_count: 5,
+        styles: { scenario: 100 },
+        temperature: 0.2,
+        topics: {},
+        types: { mcq: 100 },
+      },
+      created_at: '2026-10-01T00:00:00Z',
+      description: 'My midterm preset',
+      id: 'preset-custom-1',
+      is_system: false,
+      name: 'Midterm Custom',
+      project_id: 'p1',
+      updated_at: '2026-10-01T00:00:00Z',
+    };
+
+    render(
+      <PresetArchetypeGrid
+        activePresetName="PYQ Blueprint Synthesis"
+        onApplyPyqPattern={() => {}}
+        onArchivePreset={onArchivePreset}
+        onLoadCustomPreset={onLoadCustomPreset}
+        onSelectPreset={() => {}}
+        presets={[customPreset]}
+        pyqPatterns={[]}
+        selectedPyqPattern={null}
+      />,
+    );
+
+    // Stale PRD section citation removed
+    expect(screen.queryByText(/PRD §11/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Grounding Subordination Rule:/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Archive preset Midterm Custom/i }),
+    );
+    expect(onArchivePreset).toHaveBeenCalledWith('preset-custom-1');
+    expect(onLoadCustomPreset).not.toHaveBeenCalled();
   });
 });

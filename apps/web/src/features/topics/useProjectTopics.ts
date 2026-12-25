@@ -68,7 +68,7 @@ export function useProjectTopics(
   const [isInferring, setIsInferring] = useState(false);
   const [isInferModalOpen, setIsInferModalOpen] = useState(false);
   const [inferProvider, setInferProvider] =
-    useState<InferenceProvider>('gemini');
+    useState<InferenceProvider>('ollama');
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedSubtopic, setSelectedSubtopic] =
     useState<SelectedSubtopicRef | null>(() => {
@@ -90,12 +90,6 @@ export function useProjectTopics(
   const [newTopicParentId, setNewTopicParentId] =
     useState<string>('NEW_MODULE');
   const [newTopicDescription, setNewTopicDescription] = useState('');
-  const [newTopicBloomDepth, setNewTopicBloomDepth] =
-    useState('Level 3: Apply');
-  const [newTopicSourceResource, setNewTopicSourceResource] = useState('');
-  const [projectResources, setProjectResources] = useState<
-    ProjectResourceOption[]
-  >([]);
 
   // Race guard for topic evidence fetches
   const latestTopicIdRef = useRef<string | null>(null);
@@ -157,7 +151,6 @@ export function useProjectTopics(
         const fetchedResources = Array.isArray(resPayload.data)
           ? resPayload.data
           : [];
-        setProjectResources(fetchedResources);
         const currentTotal = fetchedResources.length;
         const currentReady = fetchedResources.filter(
           (r) => r.status === 'READY',
@@ -210,8 +203,6 @@ export function useProjectTopics(
     setNewTopicTitle('');
     setNewTopicDescription('');
     setNewTopicParentId(parentId);
-    setNewTopicSourceResource('');
-    setNewTopicBloomDepth('Level 3: Apply');
     setIsDrawerOpen(true);
   }, []);
 
@@ -262,7 +253,13 @@ export function useProjectTopics(
     showToast(`Extracting topics via ${engine.name}...`, 'info');
 
     try {
-      await apiRequest(`/projects/${projectId}/topics/infer`, {
+      const inferPayload = await apiRequest<{
+        data?: {
+          fallback_reason?: string;
+          is_fallback?: boolean;
+          model_used?: string;
+        };
+      }>(`/projects/${projectId}/topics/infer`, {
         body: JSON.stringify({
           model_name: engine.model,
           model_provider: engine.id,
@@ -279,7 +276,14 @@ export function useProjectTopics(
         setModules(topicsPayload.data);
         updateProjectCache(projectId, { topics: topicsPayload.data });
       }
-      showToast('Taxonomy updated with 100% corpus grounding.', 'success');
+      if (inferPayload?.data?.is_fallback) {
+        showToast(
+          `Topic extraction used heuristic fallback (${inferPayload.data.fallback_reason || 'model unavailable'}).`,
+          'info',
+        );
+      } else {
+        showToast('Taxonomy updated with 100% corpus grounding.', 'success');
+      }
       setViewMode('normal');
     } catch (err: unknown) {
       showToast(
@@ -406,6 +410,53 @@ export function useProjectTopics(
     ],
   );
 
+  const handleRenameTopic = useCallback(
+    async (topicId: string, name: string, description: string | null) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const prevModules = modules;
+      const nextModules = modules.map((m) => {
+        if (m.id === topicId) {
+          return { ...m, description, name: trimmed };
+        }
+        return {
+          ...m,
+          subtopics: m.subtopics.map((s) =>
+            s.id === topicId ? { ...s, description, name: trimmed } : s,
+          ),
+        };
+      });
+      setModules(nextModules);
+
+      try {
+        if (projectId && !initialModules) {
+          await apiRequest(`/projects/${projectId}/topics/${topicId}`, {
+            body: JSON.stringify({ description, name: trimmed }),
+            method: 'PATCH',
+            requireAuth: true,
+          });
+        }
+        if (projectId) updateProjectCache(projectId, { topics: nextModules });
+        setSelectedSubtopic((curr) =>
+          curr?.subtopic.id === topicId
+            ? {
+                ...curr,
+                subtopic: { ...curr.subtopic, description, name: trimmed },
+              }
+            : curr,
+        );
+        showToast(`Topic updated to "${trimmed}".`, 'success');
+      } catch (err: unknown) {
+        setModules(prevModules);
+        showToast(
+          err instanceof Error ? err.message : 'Failed to update topic.',
+          'error',
+        );
+      }
+    },
+    [initialModules, modules, projectId, showToast],
+  );
+
   const handleArchiveTopic = useCallback(
     async (topicId: string, e: React.MouseEvent) => {
       e.stopPropagation();
@@ -478,6 +529,7 @@ export function useProjectTopics(
     filteredModules,
     handleArchiveTopic,
     handleCreateTopic,
+    handleRenameTopic,
     handleSelectSubtopic,
     handleStartTopicInference,
     handleToggleSortHierarchy,
@@ -486,24 +538,19 @@ export function useProjectTopics(
     isInferModalOpen,
     isInferring,
     modules,
-    newTopicBloomDepth,
     newTopicDescription,
     newTopicParentId,
-    newTopicSourceResource,
     newTopicTitle,
     openAddTopicModal,
     project,
-    projectResources,
     readyResourceCount,
     searchFilter,
     selectedSubtopic,
     setCollapsedModuleIds,
     setInferProvider,
     setIsInferModalOpen,
-    setNewTopicBloomDepth,
     setNewTopicDescription,
     setNewTopicParentId,
-    setNewTopicSourceResource,
     setNewTopicTitle,
     setSearchFilter,
     sortAlphabetical,

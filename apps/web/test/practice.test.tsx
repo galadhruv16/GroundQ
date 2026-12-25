@@ -195,4 +195,61 @@ describe('ProjectPracticeStudioPage', () => {
     expect(saved?.mode).toBe('practice');
     expect(Object.keys(saved?.selectedAnswers || {}).length).toBeGreaterThan(0);
   });
+
+  it('counts non-empty freeResponseAnswers in progress and shows self-review note on scorecard', () => {
+    const mixedQuestions = [
+      {
+        current_version: {
+          bloom_levels: { name: 'Apply', slug: 'apply' },
+          question_options: [
+            { id: 'm-opt-1', is_correct: true, option_text: 'Correct choice' },
+            { id: 'm-opt-2', is_correct: false, option_text: 'Wrong choice' },
+          ],
+          question_text: 'Which choice is correct?',
+          question_types: { name: 'Multiple Choice', slug: 'MCQ' },
+        },
+        id: 'mix-mcq-1',
+        sort_order: 1,
+        status: 'ACCEPTED' as const,
+      },
+      {
+        current_version: {
+          bloom_levels: { name: 'Evaluate', slug: 'evaluate' },
+          model_answer: 'Model explanation covering safe states.',
+          question_options: [],
+          question_text: 'Evaluate Banker algorithm trade-offs.',
+          question_types: { name: 'Short Answer', slug: 'SHORT_ANSWER' },
+        },
+        id: 'mix-sa-1',
+        sort_order: 2,
+        status: 'ACCEPTED' as const,
+      },
+    ];
+
+    renderPracticePage(mixedQuestions);
+
+    // Answer the MCQ (1 of 2 = 50%)
+    fireEvent.click(screen.getAllByRole('radio')[0]!);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Save & Next Question/i }),
+    );
+
+    // Type a subjective response (2 of 2 = 100%)
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, {
+      target: { value: 'Banker checks safe sequences before allocation.' },
+    });
+    expect(screen.getByText(/100% Complete/i)).toBeInTheDocument();
+
+    // Submit and verify scorecard separates subjective self-review from auto-graded 100%
+    fireEvent.click(screen.getByRole('button', { name: /Submit Assessment/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Confirm & Submit Paper/i }),
+    );
+    expect(screen.getByText(/1 written response/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 1 Auto-Graded Correct/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Model explanation covering safe states\./i),
+    ).toBeInTheDocument();
+  });
 });

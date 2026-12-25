@@ -1,0 +1,248 @@
+{
+  "name": "groundq-sample-ablation-corpus",
+  "description": "Offline regression and demonstration corpus covering Operating Systems, Distributed Consensus, and Virtual Memory for GroundQ stages A0-A4.",
+  "chunks": [
+    {
+      "chunkId": "os-chunk-1",
+      "topic": "Deadlock Avoidance & Banker Algorithm",
+      "text": "A state is safe if the system can allocate resources to each process in some order and still avoid a deadlock. More formally, a system is in a safe state only if there exists a safe sequence <P1, P2, ..., Pn> where for each Pi, the resource requests Pi can still make can be satisfied by currently available resources plus resources held by all Pj with j < i. Banker’s Algorithm simulates allocation and verifies safe sequence existence before granting requests."
+    },
+    {
+      "chunkId": "os-chunk-2",
+      "topic": "Distributed Consensus & Raft",
+      "text": "Raft achieves consensus by electing a distinguished leader and giving it complete responsibility for managing the replicated log. Each term begins with an election. A server wins an election if it receives votes from a majority of servers in the cluster. Log Matching guarantees that if two entries in different logs have the same index and term, they store the same command and the logs are identical in all preceding entries."
+    },
+    {
+      "chunkId": "os-chunk-3",
+      "topic": "Virtual Memory & Thrashing",
+      "text": "Thrashing occurs when a process spends more time paging than executing instructions because its working set of active pages exceeds the number of physical frames allocated to it. Working-set models estimate locality over a window delta, whereas Page-Fault Frequency (PFF) dynamically adjusts frame allocation when fault rates cross upper or lower bounds."
+    }
+  ],
+  "samples": [
+    {
+      "stage": "A0",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "What is the definition of a safe state in operating systems?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Immediate allocation vector stays positive."
+        },
+        {
+          "is_correct": true,
+          "option_text": "A safe sequence exists where each thread need is satisfied by available plus preceding allocations."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Resource graph has no undirected cycles."
+        },
+        {
+          "is_correct": false,
+          "option_text": "CPU utilization remains above 80%."
+        }
+      ]
+    },
+    {
+      "stage": "A0",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "What is the definition of a safe state in an operating system?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Immediate allocation vector stays positive."
+        },
+        {
+          "is_correct": true,
+          "option_text": "A safe sequence exists where each thread need is satisfied by available plus preceding allocations."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Resource graph has no undirected cycles."
+        },
+        {
+          "is_correct": false,
+          "option_text": "CPU utilization remains above 80%."
+        }
+      ]
+    },
+    {
+      "stage": "A1",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "Analyze a scenario where a process requests resources within available bounds; why could immediate granting still risk deadlock?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Because the CPU scheduler preempts locks automatically."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Because remaining allocations may leave no execution order satisfying all future maximum needs."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Because resource vectors must remain strictly negative."
+        },
+        {
+          "is_correct": false,
+          "option_text": "All of the above."
+        }
+      ]
+    },
+    {
+      "stage": "A2",
+      "chunkId": "os-chunk-2",
+      "bloom": "evaluate",
+      "style": "SCENARIO",
+      "stem": "Evaluate how leader election works in Raft when a cluster experiences a split vote during a term.",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "A server wins election with at least one vote."
+        },
+        {
+          "is_correct": true,
+          "option_text": "A server wins only after securing votes from a majority of servers in the cluster."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Log Matching deletes all committed entries immediately."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Followers overwrite leader logs without checking term."
+        }
+      ]
+    },
+    {
+      "stage": "A3",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "Suppose a kernel receives a resource request where Request <= Available. Why must Banker’s Algorithm still simulate the state and verify a safe sequence before granting?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Grant immediately whenever Request <= Available."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Simulate allocation and accept only if a safe sequence <P1..Pn> remains valid."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Preempt all held frames from lower-priority threads."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Disable mutual exclusion on non-shareable devices."
+        }
+      ]
+    },
+    {
+      "stage": "A3",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "Suppose a kernel receives a resource request where Request <= Available. Why does Banker’s Algorithm still simulate allocation to verify a safe sequence before granting?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Grant immediately whenever Request <= Available."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Simulate allocation and accept only if a safe sequence <P1..Pn> remains valid."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Preempt all held frames from lower-priority threads."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Disable mutual exclusion on non-shareable devices."
+        }
+      ]
+    },
+    {
+      "stage": "A4",
+      "chunkId": "os-chunk-1",
+      "bloom": "analyze",
+      "style": "SCENARIO",
+      "stem": "Suppose a kernel receives a resource request where Request <= Available. Why must Banker’s Algorithm still simulate the state and verify a safe sequence before granting?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Grant immediately whenever Request <= Available."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Simulate allocation and accept only if a safe sequence <P1..Pn> remains valid."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Preempt all held frames from lower-priority threads."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Disable mutual exclusion on non-shareable devices."
+        }
+      ]
+    },
+    {
+      "stage": "A4",
+      "chunkId": "os-chunk-2",
+      "bloom": "evaluate",
+      "style": "SCENARIO",
+      "stem": "Given a 5-node Raft cluster recovering from a network partition, how does the Log Matching property justify truncating divergent follower logs at the point of conflict?",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Any two servers with matching indices must share identical terms."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Matching index and term across two logs implies identical commands and identical preceding entries."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Split votes force the leader to overwrite uncommitted entries."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Followers commit entries prior to majority replication."
+        }
+      ]
+    },
+    {
+      "stage": "A4",
+      "chunkId": "os-chunk-3",
+      "bloom": "analyze",
+      "style": "ANALYTICAL",
+      "stem": "Analyze why increasing multiprogramming degree triggers thrashing when aggregate working-set demand exceeds physical frames, and compare PFF control against static allocation.",
+      "options": [
+        {
+          "is_correct": false,
+          "option_text": "Allocate fewer frames when page fault frequency increases."
+        },
+        {
+          "is_correct": true,
+          "option_text": "Increase frame allocation when fault rate exceeds upper threshold or suspend processes when total working sets exceed RAM."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Replace LRU with FIFO to guarantee zero Belady anomalies."
+        },
+        {
+          "is_correct": false,
+          "option_text": "Flush TLB entries on every page hit."
+        }
+      ]
+    }
+  ]
+}

@@ -54,6 +54,10 @@ describe('ProjectResourcesPage', () => {
       screen.getByText('Tanenbaum_Distributed_RPC_Ch4.pdf'),
     ).toBeInTheDocument();
     expect(screen.getByText('PROCESSING')).toBeInTheDocument();
+    expect(screen.getByText('Running...')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Cancel$/i }),
+    ).not.toBeInTheDocument();
 
     // Ready to process row
     expect(
@@ -127,8 +131,8 @@ describe('ProjectResourcesPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders multi-format resources including presentations, images, and vision OCR badges', () => {
-    const multiFormatResources = [
+  it('renders supported digital formats (PDF, DOCX, PPTX) without dead image or OCR badges', () => {
+    const supportedFormatResources = [
       {
         checksum_sha256: 'a1b2c3d4e5',
         created_at: '2026-10-15T10:00:00Z',
@@ -145,19 +149,14 @@ describe('ProjectResourcesPage', () => {
       {
         checksum_sha256: 'f6e5d4c3b2',
         created_at: '2026-10-15T11:00:00Z',
-        evidence_summary: 'Vision grounded handwritten notes',
+        evidence_summary: '12 pp indexed',
         file_size_bytes: 1_800_000,
-        id: 'res_img_1',
-        metadata: {
-          ocr_applied: true,
-          reason: 'SCANNED_OR_HANDWRITTEN_PDF',
-        },
-        original_filename: 'Whiteboard_Handwritten_Notes.png',
-        page_count: 1,
+        id: 'res_docx_1',
+        original_filename: 'Week_02_Notes.docx',
+        page_count: 12,
         resource_kind: 'STUDY_MATERIAL' as const,
         status: 'READY' as const,
-        storage_path:
-          'resources/projects/cs842/Whiteboard_Handwritten_Notes.png',
+        storage_path: 'resources/projects/cs842/Week_02_Notes.docx',
       },
     ];
 
@@ -171,7 +170,9 @@ describe('ProjectResourcesPage', () => {
         <Routes>
           <Route
             element={
-              <ProjectResourcesPage initialResources={multiFormatResources} />
+              <ProjectResourcesPage
+                initialResources={supportedFormatResources}
+              />
             }
             path="/app/projects/:projectId/resources"
           />
@@ -186,13 +187,23 @@ describe('ProjectResourcesPage', () => {
     expect(screen.getByText('PPTX')).toBeInTheDocument();
     expect(screen.getByText('24 slides')).toBeInTheDocument();
 
-    // Verify Image & Vision OCR
+    // Verify DOCX document
+    expect(screen.getByText('Week_02_Notes.docx')).toBeInTheDocument();
+    expect(screen.getByText('DOCX')).toBeInTheDocument();
+    expect(screen.getByText('12 pp')).toBeInTheDocument();
+
+    // Dead IMAGE / VISION OCR badges removed
+    expect(screen.queryByText('IMAGE')).not.toBeInTheDocument();
+    expect(screen.queryByText(/VISION OCR/i)).not.toBeInTheDocument();
+  });
+
+  it('defaults inference engine selector to local Ollama (mistral:latest)', () => {
+    renderResourcesPage();
+    fireEvent.click(screen.getByRole('button', { name: /Infer Topics/i }));
     expect(
-      screen.getByText('Whiteboard_Handwritten_Notes.png'),
+      screen.getByText(/Local Ollama \(Mistral 7B\)/i),
     ).toBeInTheDocument();
-    expect(screen.getByText('IMAGE')).toBeInTheDocument();
-    expect(screen.getByText('✦ VISION OCR')).toBeInTheDocument();
-    expect(screen.getByText('1 image')).toBeInTheDocument();
+    expect(screen.queryByText(/Qwen 2\.5/i)).not.toBeInTheDocument();
   });
 
   it('renders PYQ Exam Paper badge and allows analyzing exam blueprint', async () => {

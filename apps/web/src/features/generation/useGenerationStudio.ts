@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react';
@@ -64,6 +65,163 @@ export const AVAILABLE_STYLES = [
     label: 'Design & Synthesis',
   },
 ] as const;
+
+const TOPIC_MATCH_STOPWORDS = new Set([
+  'and',
+  'for',
+  'from',
+  'into',
+  'the',
+  'with',
+]);
+
+function tokenizeTopicName(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length >= 3 && !TOPIC_MATCH_STOPWORDS.has(token));
+}
+
+export function matchPyqTopicDistribution(
+  distribution: Record<string, number>,
+  topics: TopicWithSubtopics[],
+): { matchedIds: string[]; normalizedWeights: Record<string, number> } | null {
+  const candidates: Array<{ id: string; lower: string; tokens: Set<string> }> =
+    [];
+  for (const mod of topics) {
+    candidates.push({
+      id: mod.id,
+      lower: mod.name.trim().toLowerCase(),
+      tokens: new Set(tokenizeTopicName(mod.name)),
+    });
+    for (const sub of mod.subtopics ?? []) {
+      candidates.push({
+        id: sub.id,
+        lower: sub.name.trim().toLowerCase(),
+        tokens: new Set(tokenizeTopicName(sub.name)),
+      });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  const matchedRaw: Record<string, number> = {};
+  for (const [pyqKey, rawWeight] of Object.entries(distribution)) {
+    const weight = Number(rawWeight);
+    if (!Number.isFinite(weight) || weight <= 0) continue;
+
+    const pyqLower = pyqKey.trim().toLowerCase();
+    if (!pyqLower) continue;
+    const pyqTokens = tokenizeTopicName(pyqKey);
+
+    let bestId: string | null = null;
+    let bestScore = 0;
+
+    for (const cand of candidates) {
+      let score = 0;
+      if (cand.lower === pyqLower) {
+        score = 100;
+      } else if (
+        Math.min(cand.lower.length, pyqLower.length) >= 4 &&
+        (cand.lower.includes(pyqLower) || pyqLower.includes(cand.lower))
+      ) {
+        score = 80;
+      } else if (pyqTokens.length > 0 && cand.tokens.size > 0) {
+        let overlap = 0;
+        for (const tok of pyqTokens) {
+          if (cand.tokens.has(tok)) overlap += 1;
+        }
+        const ratio = overlap / Math.min(pyqTokens.length, cand.tokens.size);
+        if (overlap > 0 && ratio >= 0.5) {
+          score = ratio * 60;
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = cand.id;
+      }
+    }
+
+    if (bestId) {
+      matchedRaw[bestId] = (matchedRaw[bestId] ?? 0) + weight;
+    }
+  }
+
+  const matchedIds = Object.keys(matchedRaw);
+  if (matchedIds.length === 0) return null;
+
+  const normalizedWeights = largestRemainderAllocate(100, matchedRaw);
+  return { matchedIds, normalizedWeights };
+}
+
+export function computeActiveTopicMap(
+  topics: TopicWithSubtopics[],
+  selectedTopicIds: Set<string>,
+  topicWeights: Record<string, number>,
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  const knownIds = new Set<string>();
+
+  for (const mod of topics) {
+    knownIds.add(mod.id);
+    const subtopics = mod.subtopics ?? [];
+    for (const s of subtopics) knownIds.add(s.id);
+
+    const modSelected = selectedTopicIds.has(mod.id);
+    const selectedSubs = subtopics.filter((s) => selectedTopicIds.has(s.id));
+    if (!modSelected && selectedSubs.length === 0) continue;
+
+    const explicitSubs = selectedSubs.filter(
+      (s) => typeof topicWeights[s.id] === 'number' && topicWeights[s.id]! > 0,
+    );
+
+    if (explicitSubs.length > 0) {
+      for (const s of explicitSubs) {
+        result[s.id] = topicWeights[s.id]!;
+      }
+      if (
+        modSelected &&
+        typeof topicWeights[mod.id] === 'number' &&
+        topicWeights[mod.id]! > 0
+      ) {
+        result[mod.id] = topicWeights[mod.id]!;
+      }
+      continue;
+    }
+
+    const modWeight =
+      typeof topicWeights[mod.id] === 'number' && topicWeights[mod.id]! > 0
+        ? topicWeights[mod.id]!
+        : 0;
+    if (modWeight <= 0) continue;
+
+    if (selectedSubs.length > 0) {
+      const shares = largestRemainderAllocate(
+        modWeight,
+        Object.fromEntries(selectedSubs.map((s) => [s.id, 1])),
+      );
+      for (const [subId, share] of Object.entries(shares)) {
+        if (share > 0) result[subId] = share;
+      }
+    } else {
+      result[mod.id] = modWeight;
+    }
+  }
+
+  // Preserve explicit positive weights for selected IDs outside current topics list (e.g. preset loaded early)
+  for (const id of selectedTopicIds) {
+    if (!knownIds.has(id)) {
+      const w = topicWeights[id];
+      if (typeof w === 'number' && w > 0) {
+        result[id] = w;
+      }
+    }
+  }
+
+  return result;
+}
 
 export function useGenerationStudio(projectId: string | undefined) {
   const [searchParams] = useSearchParams();
@@ -146,7 +304,6 @@ export function useGenerationStudio(projectId: string | undefined) {
     scenario: 50,
   });
   const [strictDeduplication, setStrictDeduplication] = useState(true);
-  const [requireCitationAnchors, setRequireCitationAnchors] = useState(true);
   const [targetProvider, setTargetProvider] =
     useState<InferenceProvider>('ollama');
   const [targetModel, setTargetModel] = useState('mistral:latest');
@@ -174,18 +331,37 @@ export function useGenerationStudio(projectId: string | undefined) {
   const [newPresetName, setNewPresetName] = useState('');
   const [newPresetDesc, setNewPresetDesc] = useState('');
 
+  const topicsRef = useRef<TopicWithSubtopics[]>(topics);
+  useEffect(() => {
+    topicsRef.current = topics;
+  }, [topics]);
+
   const applyPyqPattern = useCallback(
-    (pattern: PyqAnalysisPattern) => {
+    (pattern: PyqAnalysisPattern, availableTopics?: TopicWithSubtopics[]) => {
       setSelectedPyqPattern(pattern);
       setActivePresetName('PYQ Blueprint Synthesis');
       setQuestionCount(Math.min(pattern.total_detected_questions || 15, 25));
       setBloomDistribution({ ...pattern.bloom_distribution });
       setTypeWeights({ ...pattern.format_distribution });
       setDifficultyWeights({ ...pattern.difficulty_distribution });
-      showToast(
-        `Calibrated from PYQ Blueprint: ${pattern.resource_name} (${pattern.total_detected_questions} Qs · ${pattern.detected_marks_total} Marks)`,
-        'info',
+
+      const topicMatch = matchPyqTopicDistribution(
+        pattern.topic_distribution ?? {},
+        availableTopics ?? topicsRef.current,
       );
+      if (topicMatch) {
+        setTopicWeights(topicMatch.normalizedWeights);
+        setSelectedTopicIds(new Set(topicMatch.matchedIds));
+        showToast(
+          `Calibrated from PYQ Blueprint: ${pattern.resource_name} (${pattern.total_detected_questions} Qs · ${pattern.detected_marks_total} Marks · ${topicMatch.matchedIds.length} topics matched)`,
+          'info',
+        );
+      } else {
+        showToast(
+          `Calibrated from PYQ Blueprint: ${pattern.resource_name} (${pattern.total_detected_questions} Qs · ${pattern.detected_marks_total} Marks · no matching project topics; existing topic selection preserved)`,
+          'info',
+        );
+      }
     },
     [showToast],
   );
@@ -300,7 +476,7 @@ export function useGenerationStudio(projectId: string | undefined) {
             loadedPatterns.find((p) => p.resource_id === pyqIdParam) ||
             loadedPatterns[0];
           if (matched) {
-            applyPyqPattern(matched);
+            applyPyqPattern(matched, loadedTopics ?? []);
           }
         } else if (pyqIdParam) {
           try {
@@ -312,7 +488,7 @@ export function useGenerationStudio(projectId: string | undefined) {
             });
             if (singlePyqRes?.data && !controller.signal.aborted) {
               setPyqPatterns([singlePyqRes.data]);
-              applyPyqPattern(singlePyqRes.data);
+              applyPyqPattern(singlePyqRes.data, loadedTopics ?? []);
             }
           } catch (pyqErr) {
             if (!(
@@ -604,10 +780,8 @@ export function useGenerationStudio(projectId: string | undefined) {
   );
 
   const buildActiveTopicMap = useCallback(() => {
-    return Object.fromEntries(
-      Array.from(selectedTopicIds).map((id) => [id, topicWeights[id] ?? 25]),
-    );
-  }, [selectedTopicIds, topicWeights]);
+    return computeActiveTopicMap(topics, selectedTopicIds, topicWeights);
+  }, [selectedTopicIds, topicWeights, topics]);
 
   const handleStartGeneration = useCallback(async () => {
     if (!projectId) return;
@@ -728,6 +902,32 @@ export function useGenerationStudio(projectId: string | undefined) {
     ],
   );
 
+  const handleArchivePreset = useCallback(
+    async (presetId: string) => {
+      if (!projectId) return;
+      const prevPresets = presets;
+      const target = presets.find((p) => p.id === presetId);
+      setPresets((curr) => curr.filter((p) => p.id !== presetId));
+      try {
+        await apiRequest(`/projects/${projectId}/presets/${presetId}/archive`, {
+          method: 'POST',
+          requireAuth: true,
+        });
+        showToast(
+          `Archived preset${target ? ` "${target.name}"` : ''}.`,
+          'info',
+        );
+      } catch (err: unknown) {
+        setPresets(prevPresets);
+        showToast(
+          err instanceof Error ? err.message : 'Failed to archive preset.',
+          'error',
+        );
+      }
+    },
+    [presets, projectId, showToast],
+  );
+
   const handleExportSpec = useCallback(() => {
     const config = {
       blueprint_name: activePresetName,
@@ -804,6 +1004,7 @@ export function useGenerationStudio(projectId: string | undefined) {
     difficultyWeights,
     dismissToast,
     executionStep,
+    handleArchivePreset,
     handleBloomChange,
     handleDifficultyItemCountChange,
     handleDifficultySliderChange,
@@ -825,7 +1026,6 @@ export function useGenerationStudio(projectId: string | undefined) {
     questionCount,
     readyResourcesCount,
     recentRuns,
-    requireCitationAnchors,
     resources,
     selectedPyqPattern,
     selectedTopicIds,
@@ -835,7 +1035,6 @@ export function useGenerationStudio(projectId: string | undefined) {
     setNewPresetDesc,
     setNewPresetName,
     setQuestionCount,
-    setRequireCitationAnchors,
     setSelectedTopicIds,
     setShowSavePresetModal,
     setStrictDeduplication,

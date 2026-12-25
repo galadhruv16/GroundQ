@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { ProjectQuestionsPage } from '../src/app/pages/ProjectQuestionsPage';
+import { QuestionVersionHistoryModal } from '../src/features/questions/QuestionVersionHistoryModal';
 import { demoQuestions } from './fixtures/questions';
 
 function renderQuestionsPage(
@@ -233,5 +234,64 @@ describe('ProjectQuestionsPage', () => {
     expect(
       screen.queryByText('Bulk Regenerate Selected Questions'),
     ).not.toBeInTheDocument();
+  });
+
+  it('opens Version History modal and renders versions newest-first', () => {
+    render(
+      <QuestionVersionHistoryModal
+        currentVersionNumber={2}
+        error={null}
+        isLoading={false}
+        isOpen={true}
+        onClose={() => {}}
+        questionLabel="Question #01"
+        versions={[
+          {
+            created_at: '2026-10-01T10:00:00Z',
+            id: 'v1',
+            origin: 'AI_GENERATED',
+            question_text: 'Original version one stem.',
+            version_number: 1,
+          },
+          {
+            created_at: '2026-10-02T10:00:00Z',
+            id: 'v2',
+            origin: 'INSTRUCTOR_EDITED',
+            question_text: 'Updated version two stem.',
+            version_number: 2,
+          },
+        ]}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const text = dialog.textContent || '';
+    expect(text.indexOf('Updated version two stem.')).toBeGreaterThan(-1);
+    expect(text.indexOf('Updated version two stem.')).toBeLessThan(
+      text.indexOf('Original version one stem.'),
+    );
+    expect(screen.getByText('CURRENT')).toBeInTheDocument();
+    expect(screen.getByText('Instructor Edited')).toBeInTheDocument();
+  });
+
+  it('opens History modal and supports archiving a question from the inspector', () => {
+    renderQuestionsPage();
+
+    // Open History modal via header button
+    fireEvent.click(screen.getByRole('button', { name: /^History$/i }));
+    expect(screen.getByText(/Version History/i)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Close version history modal/i }),
+    );
+    expect(screen.queryByText(/Version History/i)).not.toBeInTheDocument();
+
+    // Archive active question
+    const beforeCount = screen.getByText(/Questions Synthesized/i).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /^Archive$/i }));
+    expect(
+      screen.getByText(/Question archived from active bank\./i),
+    ).toBeInTheDocument();
+    const afterCount = screen.getByText(/Questions Synthesized/i).textContent;
+    expect(afterCount).not.toBe(beforeCount);
   });
 });

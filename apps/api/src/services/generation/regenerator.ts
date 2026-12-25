@@ -27,6 +27,8 @@ export interface RegenerateQuestionOptions {
   userId?: string;
 }
 
+const MAX_VALIDATION_RETRIES = 2;
+
 /**
  * Regenerates an existing unaccepted question by creating a NEW immutable question_versions
  * record (version_number + 1, origin: 'AI_REGENERATED') and advancing current_version_id,
@@ -278,7 +280,7 @@ export async function regenerateQuestionInPlace(
   const blueprint = {
     model_name: resolvedModel,
     model_provider: resolvedProvider,
-    temperature: 0.15,
+    temperature: resolvedProvider === 'ollama' ? 0.2 : 0.15,
   };
 
   const chunkPayload = {
@@ -316,16 +318,31 @@ export async function regenerateQuestionInPlace(
   });
   let maxSimilarity = regenValidation.duplicate.maxSimilarity;
 
-  if (maxSimilarity >= 0.82) {
+  let valAttempt = 0;
+  while (
+    regenValidation.overallResult === 'FAIL' &&
+    valAttempt < MAX_VALIDATION_RETRIES
+  ) {
+    valAttempt++;
+    const failedReasons = regenValidation.checks
+      .filter((c) => c.result === 'FAIL')
+      .map(
+        (c) => `[${c.check_type}] ${c.reason || 'Validation check failed.'}`,
+      );
+
     synthesized = await synthesizeQuestionItem({
-      attempt: 2,
-      blueprint: { ...blueprint, temperature: 0.35 },
+      attempt: valAttempt + 1,
+      blueprint: {
+        ...blueprint,
+        temperature: resolvedProvider === 'ollama' ? 0.2 : 0.25,
+      },
       chunk: chunkPayload,
       instructorGuidance: instructorGuidance
         ? `${instructorGuidance} (Ensure the question framing, distractors, and phrasing are completely distinct from existing test items)`
         : 'Ensure the question framing, distractors, and phrasing are completely distinct from existing test items.',
       target,
       topicName: activeTopicName,
+      validationFeedback: failedReasons,
     });
 
     regenValidation = await validateQuestionCandidate({
@@ -344,14 +361,30 @@ export async function regenerateQuestionInPlace(
       useEmbeddings: true,
     });
     maxSimilarity = regenValidation.duplicate.maxSimilarity;
+  }
 
-    if (maxSimilarity >= 0.82) {
+  if (regenValidation.overallResult === 'FAIL') {
+    const failedChecks = regenValidation.checks.filter(
+      (c) => c.result === 'FAIL',
+    );
+    const hasDuplicateFail = failedChecks.some(
+      (c) => c.check_type === 'DUPLICATE',
+    );
+    if (hasDuplicateFail) {
       throw new HttpError(
         409,
         'DUPLICATE_DETECTED',
         'Regeneration produced a duplicate question exceeding similarity threshold (0.82).',
       );
     }
+    const reasons = failedChecks
+      .map((c) => `[${c.check_type}] ${c.reason || 'failed'}`)
+      .join('; ');
+    throw new HttpError(
+      422,
+      'VALIDATION_FAILED',
+      `Regeneration failed validation after ${MAX_VALIDATION_RETRIES} retries: ${reasons}`,
+    );
   }
 
   // 8. Preserve version history: insert a NEW question_versions row instead of mutating in place

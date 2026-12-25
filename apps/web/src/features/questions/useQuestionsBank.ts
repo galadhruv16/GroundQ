@@ -15,6 +15,7 @@ import type {
   QuestionValidationCheck,
   QuestionValidationRun,
 } from '../../types/domain';
+import type { QuestionVersionHistoryItem } from './QuestionVersionHistoryModal';
 
 export interface EditableQuestionOption extends QuestionOption {
   _key: string;
@@ -87,6 +88,16 @@ export function useQuestionsBank(
   const [editOptions, setEditOptions] = useState<EditableQuestionOption[]>([]);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isRevalidating, setIsRevalidating] = useState(false);
+
+  // Version history modal
+  const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
+  const [versionHistoryItems, setVersionHistoryItems] = useState<
+    QuestionVersionHistoryItem[]
+  >([]);
+  const [isLoadingVersionHistory, setIsLoadingVersionHistory] = useState(false);
+  const [versionHistoryError, setVersionHistoryError] = useState<string | null>(
+    null,
+  );
 
   // Tweak drawer
   const [isTweakDrawerOpen, setIsTweakDrawerOpen] = useState(false);
@@ -814,6 +825,82 @@ export function useQuestionsBank(
     ],
   );
 
+  const handleArchiveQuestion = useCallback(
+    async (questionId: string) => {
+      const prevSnapshot = questions;
+      const nextQuestions = questions.filter((q) => q.id !== questionId);
+      setQuestions(nextQuestions);
+      if (selectedQuestionId === questionId) {
+        setSelectedQuestionId(nextQuestions[0]?.id ?? null);
+      }
+
+      try {
+        if (
+          projectId &&
+          !initialQuestions &&
+          !questionId.startsWith('qst-842-')
+        ) {
+          await apiRequest(`/projects/${projectId}/questions/${questionId}`, {
+            body: JSON.stringify({ archived_at: new Date().toISOString() }),
+            method: 'PATCH',
+          });
+        }
+        if (projectId) {
+          updateProjectCache(projectId, { questions: nextQuestions });
+        }
+        showToast('Question archived from active bank.', 'info');
+      } catch (err: unknown) {
+        setQuestions(prevSnapshot);
+        setSelectedQuestionId(questionId);
+        showToast(
+          err instanceof Error ? err.message : 'Failed to archive question',
+          'error',
+        );
+      }
+    },
+    [initialQuestions, projectId, questions, selectedQuestionId, showToast],
+  );
+
+  const handleOpenVersionHistory = useCallback(async () => {
+    if (!activeQuestion) return;
+    setIsVersionHistoryOpen(true);
+    setVersionHistoryError(null);
+
+    if (
+      !projectId ||
+      initialQuestions ||
+      activeQuestion.id.startsWith('qst-842-')
+    ) {
+      setVersionHistoryItems(
+        activeQuestion.current_version
+          ? [
+              {
+                ...activeQuestion.current_version,
+                created_at: activeQuestion.created_at,
+              },
+            ]
+          : [],
+      );
+      setIsLoadingVersionHistory(false);
+      return;
+    }
+
+    setIsLoadingVersionHistory(true);
+    try {
+      const res = await apiRequest<{ data?: QuestionVersionHistoryItem[] }>(
+        `/projects/${projectId}/questions/${activeQuestion.id}/versions`,
+      );
+      setVersionHistoryItems(Array.isArray(res?.data) ? res.data : []);
+    } catch (err: unknown) {
+      setVersionHistoryError(
+        err instanceof Error ? err.message : 'Failed to load version history.',
+      );
+      setVersionHistoryItems([]);
+    } finally {
+      setIsLoadingVersionHistory(false);
+    }
+  }, [activeQuestion, initialQuestions, projectId]);
+
   const handleRevalidateQuestion = useCallback(async () => {
     if (!activeQuestion?.current_version) return;
     if (
@@ -904,11 +991,13 @@ export function useQuestionsBank(
     editOptions,
     editStem,
     filteredQuestions,
+    handleArchiveQuestion,
     handleBulkAccept,
     handleExecuteBulkRegenerate,
     handleExecuteRegenerate,
     handleOpenEditModal,
     handleOpenTweakDrawer,
+    handleOpenVersionHistory,
     handleRevalidateQuestion,
     handleSaveEditedVersion,
     handleSelectAll,
@@ -918,10 +1007,12 @@ export function useQuestionsBank(
     isBulkRegenerating,
     isEditingModalOpen,
     isLoading,
+    isLoadingVersionHistory,
     isRegenerating,
     isRevalidating,
     isSavingEdit,
     isTweakDrawerOpen,
+    isVersionHistoryOpen,
     project,
     questions,
     searchQuery,
@@ -941,6 +1032,7 @@ export function useQuestionsBank(
     setIsBulkRegenModalOpen,
     setIsEditingModalOpen,
     setIsTweakDrawerOpen,
+    setIsVersionHistoryOpen,
     setSearchQuery,
     setSelectedBlooms,
     setSelectedDifficulty,
@@ -971,5 +1063,7 @@ export function useQuestionsBank(
     tweakGuidance,
     tweakQuestion,
     verifiedOnly,
+    versionHistoryError,
+    versionHistoryItems,
   };
 }

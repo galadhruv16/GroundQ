@@ -291,19 +291,18 @@ describe('Ollama-Only Resilience and Provider Immutability', () => {
     });
 
     it('cloud providers do not fall back to Ollama for embeddings', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
       const gemini = new GeminiProvider('fake-key', 'gemini-flash-lite-latest');
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-        new Response('API key invalid', { status: 400 }),
-      );
 
       await expect(gemini.embed('test text')).rejects.toThrow(
-        /Gemini embedding generation failed/i,
+        /GeminiProvider does not support vector embeddings/i,
       );
 
       const groq = new GroqProvider('fake-key', 'llama-3.3-70b-versatile');
       await expect(groq.embed('test text')).rejects.toThrow(
         /GroqProvider does not support vector embeddings/i,
       );
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 

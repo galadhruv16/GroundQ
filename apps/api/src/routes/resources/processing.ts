@@ -131,8 +131,22 @@ export function registerResourceProcessingRoutes(router: Router): void {
         return sendNotFound(response, 'Resource not found or archived.');
       }
 
-      // Guard against concurrent duplicate processing
-      if (resource.status === 'PROCESSING') {
+      // Invalidate any cached PYQ analysis pattern prior to reprocessing
+      invalidatePyqCache(projectId, resourceId);
+
+      // Atomically transition status to PROCESSING to prevent concurrent duplicate runs
+      const { data: updatedResource, error: updateError } = await client
+        .from('resources')
+        .update({ status: 'PROCESSING' })
+        .eq('id', resourceId)
+        .eq('project_id', projectId)
+        .neq('status', 'PROCESSING')
+        .is('archived_at', null)
+        .select(RESOURCE_FIELDS)
+        .maybeSingle();
+
+      if (updateError) throw updateError;
+      if (!updatedResource) {
         return sendError(
           response,
           409,
@@ -140,19 +154,6 @@ export function registerResourceProcessingRoutes(router: Router): void {
           'Resource is already being processed. Wait for the active processing run to complete.',
         );
       }
-
-      // Invalidate any cached PYQ analysis pattern prior to reprocessing
-      invalidatePyqCache(projectId, resourceId);
-
-      const { data: updatedResource, error: updateError } = await client
-        .from('resources')
-        .update({ status: 'PROCESSING' })
-        .eq('id', resourceId)
-        .eq('project_id', projectId)
-        .select(RESOURCE_FIELDS)
-        .single();
-
-      if (updateError) throw updateError;
 
       const { data: newRun, error: runError } = await client
         .from('resource_processing_runs')
@@ -306,6 +307,7 @@ export function registerResourceProcessingRoutes(router: Router): void {
       }
 
       const pattern = await analyzePyqPattern({
+        bypassCache: parsedBody.data.bypass_cache,
         client,
         model: parsedBody.data.model,
         projectId,

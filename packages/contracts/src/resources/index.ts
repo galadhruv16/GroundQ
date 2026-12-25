@@ -42,27 +42,12 @@ export const resourceSchema = z.object({
 
 export type Resource = z.infer<typeof resourceSchema>;
 
-export const supportedFileExtensions = [
-  'pdf',
-  'pptx',
-  'ppt',
-  'docx',
-  'doc',
-  'png',
-  'jpg',
-  'jpeg',
-  'webp',
-] as const;
+export const supportedFileExtensions = ['pdf', 'pptx', 'docx'] as const;
 
 export const supportedMimeTypes = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/msword',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
 ] as const;
 
 export const uploadInitRequestSchema = z.object({
@@ -77,8 +62,8 @@ export const uploadInitRequestSchema = z.object({
     .min(1)
     .max(255)
     .regex(
-      /\.(pdf|pptx|ppt|docx|doc|png|jpg|jpeg|webp)$/i,
-      'Supported formats: PDF, PPTX/PPT, DOCX, PNG, JPG, and WEBP (up to 100 MB)',
+      /\.(pdf|pptx|docx)$/i,
+      'Supported formats: PDF, PPTX, and DOCX (up to 100 MB)',
     ),
   mime_type: z.string().min(1),
   resource_kind: resourceKindSchema,

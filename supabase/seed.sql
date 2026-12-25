@@ -1,2 +1,1 @@
--- GroundQ seed structure.
--- Reference data will be added with the database implementation milestone.
+-- Reference taxonomies and system presets are seeded idempotently inside supabase/migrations/202610120002_generation_and_questions.sql.

@@ -214,6 +214,7 @@ export function ProjectTopicsPage({
                 }}
                 onExpandAll={() => tp.setCollapsedModuleIds({})}
                 onOpenAddSubtopic={tp.openAddTopicModal}
+                onRenameTopic={tp.handleRenameTopic}
                 onSearchChange={tp.setSearchFilter}
                 onSelectSubtopic={tp.handleSelectSubtopic}
                 onToggleCollapse={tp.toggleModuleCollapse}
@@ -231,20 +232,15 @@ export function ProjectTopicsPage({
       </main>
 
       <AddTopicDrawer
-        bloomDepth={tp.newTopicBloomDepth}
         description={tp.newTopicDescription}
         isOpen={tp.isDrawerOpen}
         modules={tp.modules}
-        onBloomDepthChange={tp.setNewTopicBloomDepth}
         onClose={tp.closeDrawer}
         onDescriptionChange={tp.setNewTopicDescription}
         onParentChange={tp.setNewTopicParentId}
-        onSourceChange={tp.setNewTopicSourceResource}
         onSubmit={(e) => void tp.handleCreateTopic(e)}
         onTitleChange={tp.setNewTopicTitle}
         parentId={tp.newTopicParentId}
-        projectResources={tp.projectResources}
-        sourceResource={tp.newTopicSourceResource}
         title={tp.newTopicTitle}
       />
 

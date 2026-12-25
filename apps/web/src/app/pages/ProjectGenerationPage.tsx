@@ -80,6 +80,7 @@ export function ProjectGenerationPage() {
               <PresetArchetypeGrid
                 activePresetName={gen.activePresetName}
                 onApplyPyqPattern={gen.applyPyqPattern}
+                onArchivePreset={(id) => void gen.handleArchivePreset(id)}
                 onLoadCustomPreset={gen.handleLoadCustomPreset}
                 onSelectPreset={gen.handleSelectPreset}
                 presets={gen.presets}
@@ -137,13 +138,11 @@ export function ProjectGenerationPage() {
               />
 
               <QualityInvariantsSection
-                onRequireCitationChange={gen.setRequireCitationAnchors}
                 onStrictDedupChange={gen.setStrictDeduplication}
                 onTargetEngineChange={(prov, mod) => {
                   gen.setTargetProvider(prov);
                   gen.setTargetModel(mod);
                 }}
-                requireCitationAnchors={gen.requireCitationAnchors}
                 strictDeduplication={gen.strictDeduplication}
                 targetModel={gen.targetModel}
                 targetProvider={gen.targetProvider}

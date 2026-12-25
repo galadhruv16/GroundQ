@@ -2,20 +2,16 @@ import { Icon } from '../../app/components/ui';
 import type { InferenceProvider } from '../../types/domain';
 
 export interface QualityInvariantsSectionProps {
-  onRequireCitationChange: (val: boolean) => void;
   onStrictDedupChange: (val: boolean) => void;
   onTargetEngineChange: (provider: InferenceProvider, model: string) => void;
-  requireCitationAnchors: boolean;
   strictDeduplication: boolean;
   targetModel: string;
   targetProvider: InferenceProvider;
 }
 
 export function QualityInvariantsSection({
-  onRequireCitationChange,
   onStrictDedupChange,
   onTargetEngineChange,
-  requireCitationAnchors,
   strictDeduplication,
   targetModel,
   targetProvider,
@@ -54,32 +50,13 @@ export function QualityInvariantsSection({
           />
         </div>
 
-        <div className="p-3.5 rounded bg-surface-container-low flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-headline-sm text-headline-sm text-on-surface">
-              Grounding Citation Anchors
-            </h3>
-            <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-              Require verified chunk byte-span on question stem AND each
-              distractor rationale.
-            </p>
-          </div>
-          <input
-            aria-label="Require grounding citation anchors"
-            checked={requireCitationAnchors}
-            className="accent-secondary w-5 h-5 cursor-pointer mt-1"
-            onChange={(e) => onRequireCitationChange(e.target.checked)}
-            type="checkbox"
-          />
-        </div>
-
         <div className="p-3.5 rounded bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="font-headline-sm text-headline-sm text-on-surface">
               Local Inference Determinism
             </h3>
             <span className="font-label-sm text-label-sm text-on-surface-variant">
-              Deterministic Mode (Temp: 0.15, Seed: 42)
+              Deterministic Mode (Temp: 0.20, Seed: 42)
             </span>
           </div>
           <div className="font-label-sm text-label-sm bg-surface-container-lowest px-3 py-1.5 rounded shadow-sm flex items-center gap-2">
@@ -101,19 +78,19 @@ export function QualityInvariantsSection({
               value={`${targetProvider}:${targetModel}`}
             >
               <option value="ollama:mistral:latest">
-                🖥️ Mistral 7B (Localhost Offline Recommended)
+                Mistral 7B (Localhost Offline Recommended)
               </option>
               <option value="ollama:phi3:latest">
-                🖥️ Phi-3 3.8B (Localhost Offline Lightweight)
+                Phi-3 3.8B (Localhost Offline Lightweight)
               </option>
               <option value="gemini:gemini-flash-lite-latest">
-                ⚡ Gemini Flash Lite (Cloud Fast ~1s)
+                Gemini Flash Lite (Cloud Fast ~1s)
               </option>
               <option value="gemini:gemini-flash-latest">
-                ⚡ Gemini Flash (Cloud ~2s)
+                Gemini Flash (Cloud ~2s)
               </option>
               <option value="groq:llama-3.3-70b-versatile">
-                🚀 Groq Llama 3.3 70B (Cloud ~0.5s)
+                Groq Llama 3.3 70B (Cloud ~0.5s)
               </option>
             </select>
           </div>

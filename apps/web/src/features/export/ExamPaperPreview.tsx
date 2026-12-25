@@ -69,9 +69,7 @@ export function ExamPaperPreview({
     >
       {/* Header Corner Watermark */}
       <div className="absolute top-4 right-5 font-mono text-[10px] text-[#94a3b8] uppercase tracking-wider flex items-center gap-1">
-        <span>
-          ABET ACCREDITED • EXAM BOOKLET {shuffleVariantB ? 'B' : 'A'}
-        </span>
+        <span>EXAM BOOKLET {shuffleVariantB ? 'B' : 'A'}</span>
       </div>
 
       {/* Institutional Crest & Formal Title */}
@@ -86,8 +84,8 @@ export function ExamPaperPreview({
           {courseCode} — {assessmentTitle}
         </p>
         <p className="font-mono text-xs text-[#64748b] uppercase tracking-widest pt-1">
-          SEMESTER I ({examDate.toUpperCase()}) • TIME ALLOWED: {durationMins}{' '}
-          MINUTES • TOTAL MARKS: {totalCalculatedMarks}
+          {examDate.toUpperCase()} • TIME ALLOWED: {durationMins} MINUTES •
+          TOTAL MARKS: {totalCalculatedMarks}
         </p>
       </div>
 
@@ -299,7 +297,7 @@ export function ExamPaperPreview({
           SHA-256: {projectId ? projectId.substring(0, 12) : 'gq-exam-v1'}
         </span>
         <span className="font-serif italic text-center">
-          {courseCode} — {assessmentTitle} • Page 1 of 1
+          {courseCode} — {assessmentTitle}
         </span>
         <span className="font-semibold">[End of Examination Paper]</span>
       </div>

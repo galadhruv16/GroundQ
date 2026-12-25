@@ -4,6 +4,16 @@ import { env } from '../../config/env.js';
 
 export const EXPECTED_EMBEDDING_DIMENSION = 768;
 
+export function computeOllamaNumCtx(
+  system: string | undefined,
+  prompt: string,
+): number {
+  const estimatedTokens = Math.ceil(
+    ((system?.length ?? 0) + prompt.length) / 3.5,
+  );
+  return estimatedTokens > 2600 ? 8192 : 4096;
+}
+
 // Dynamically calculate optimal thread count once at module load to prevent CPU oversubscription.
 // Zen 2 / Ryzen CPU with SMT performs worse when threads > physical cores.
 const CPU_COUNT = os.cpus()?.length || 4;
@@ -79,7 +89,7 @@ export class OllamaProvider implements AIProvider {
           keep_alive: '30m',
           model: resolvedModel,
           options: {
-            num_ctx: 2048,
+            num_ctx: computeOllamaNumCtx(options.system, options.prompt),
             num_predict: options.maxTokens ?? 700,
             num_thread: OPTIMAL_THREADS,
             seed: options.seed ?? 42,
@@ -90,7 +100,7 @@ export class OllamaProvider implements AIProvider {
               '<|im_end|>',
               '</s>',
             ],
-            temperature: options.temperature ?? 0.35,
+            temperature: options.temperature ?? 0.2,
           },
           prompt: options.prompt,
           stream: true,

@@ -59,6 +59,8 @@ export {
   type RegenerateQuestionOptions,
 };
 
+const MAX_VALIDATION_RETRIES = 2;
+
 export function logGen(msg: string, data?: unknown): void {
   if (env.NODE_ENV === 'test') return;
   if (data !== undefined) {
@@ -460,13 +462,11 @@ export async function executeGenerationRun(
                 );
                 const maxExcerptChars = isLocal
                   ? attempt === 1
-                    ? 550
-                    : 280
+                    ? 1000
+                    : 800
                   : 1500;
                 const effectiveTemperature = isLocal
-                  ? attempt === 1
-                    ? 0.35
-                    : 0.2
+                  ? 0.2
                   : (blueprint.temperature ?? 0.15);
 
                 item = await synthesizeQuestionItem({
@@ -523,36 +523,58 @@ export async function executeGenerationRun(
               useEmbeddings: true,
             });
 
-            const maxSim = validationSummary.duplicate.maxSimilarity;
-            const mostSimilarStem =
-              validationSummary.duplicate.matchedStem ?? '';
-
-            if (blueprint.duplicate_policy === 'PREVENT' && maxSim >= 0.82) {
-              console.warn(
-                `[QuestionGenerator] Item #${target.sequenceNumber} duplicate detected (${(maxSim * 100).toFixed(1)}% similar via ${validationSummary.duplicate.method} to "${mostSimilarStem.slice(0, 40)}..."). Retrying with alternative chunk...`,
+            let valAttempt = 0;
+            while (
+              item &&
+              validationSummary.overallResult === 'FAIL' &&
+              valAttempt < MAX_VALIDATION_RETRIES
+            ) {
+              valAttempt++;
+              const failedChecks = validationSummary.checks.filter(
+                (c) => c.result === 'FAIL',
               );
-              const altChunk =
-                sortedPoolChunks.find(
-                  (c) => !usedChunkIds.has(c.id) && c.id !== selectedChunk?.id,
-                ) ||
-                sortedPoolChunks[
-                  (target.sequenceNumber * 3) % sortedPoolChunks.length
-                ] ||
-                selectedChunk;
+              const failedReasons = failedChecks.map(
+                (c) =>
+                  `[${c.check_type}] ${c.reason || 'Validation check failed.'}`,
+              );
+              const needsAltChunk = failedChecks.some(
+                (c) =>
+                  c.check_type === 'GROUNDING' || c.check_type === 'DUPLICATE',
+              );
+              console.warn(
+                `[QuestionGenerator] Item #${target.sequenceNumber} failed validation (retry ${valAttempt}/${MAX_VALIDATION_RETRIES}): ${failedReasons.join('; ')}`,
+              );
 
-              let retrySuccess = false;
+              const retryChunk = needsAltChunk
+                ? sortedPoolChunks.find(
+                    (c) =>
+                      !usedChunkIds.has(c.id) && c.id !== activeChunkForRef?.id,
+                  ) ||
+                  sortedPoolChunks[
+                    ((target.sequenceNumber + valAttempt) * 3) %
+                      sortedPoolChunks.length
+                  ] ||
+                  activeChunkForRef
+                : activeChunkForRef;
+
               try {
                 const retryItem = await synthesizeQuestionItem({
-                  attempt: 2,
-                  blueprint: { ...blueprint, temperature: 0.35 },
-                  chunk: altChunk,
-                  maxExcerptChars: isLocal ? 500 : 1200,
+                  attempt: valAttempt + 1,
+                  blueprint: {
+                    ...blueprint,
+                    temperature: isLocal
+                      ? 0.2
+                      : (blueprint.temperature ?? 0.15),
+                  },
+                  chunk: retryChunk,
+                  maxExcerptChars: isLocal ? 800 : 1200,
                   priorStems: [...existingStems, ...inRunStems],
                   target,
                   topicName,
+                  validationFeedback: failedReasons,
                 });
                 const retryValidation = await validateQuestionCandidate({
-                  chunkText: altChunk?.text,
+                  chunkText: retryChunk?.text,
                   citationAnchor: retryItem.citation_anchor,
                   duplicatePolicy: blueprint.duplicate_policy,
                   embeddingCache: inRunEmbeddingCache,
@@ -563,29 +585,30 @@ export async function executeGenerationRun(
                   questionType: target.typeSlug,
                   requestedBloom: target.bloomSlug,
                   requestedStyle: target.styleSlug,
-                  semanticChunkSimilarity: null,
+                  semanticChunkSimilarity: needsAltChunk
+                    ? null
+                    : activeChunkSimilarity,
                   stem: retryItem.stem,
                   useEmbeddings: true,
                 });
-                if (retryValidation.duplicate.maxSimilarity < 0.82) {
-                  item = retryItem;
-                  activeChunkForRef = altChunk;
-                  activeChunkSimilarity = null;
-                  validationSummary = retryValidation;
-                  retrySuccess = true;
-                } else {
-                  lastItemError = `Duplicate threshold exceeded (${(retryValidation.duplicate.maxSimilarity * 100).toFixed(1)}% similar to "${mostSimilarStem.slice(0, 40)}...").`;
-                }
+                item = retryItem;
+                activeChunkForRef = retryChunk;
+                if (needsAltChunk) activeChunkSimilarity = null;
+                validationSummary = retryValidation;
               } catch (retryErr) {
                 lastItemError =
                   retryErr instanceof Error
                     ? retryErr.message
                     : String(retryErr);
               }
+            }
 
-              if (!retrySuccess) {
-                item = null;
-              }
+            if (item && validationSummary.overallResult === 'FAIL') {
+              lastItemError = validationSummary.checks
+                .filter((c) => c.result === 'FAIL')
+                .map((c) => `[${c.check_type}] ${c.reason || 'failed'}`)
+                .join('; ');
+              item = null;
             }
 
             if (item) {
@@ -822,10 +845,10 @@ export async function executeGenerationRun(
               attempt,
               blueprint: {
                 ...blueprint,
-                temperature: attempt === 1 ? 0.3 : 0.2,
+                temperature: isLocal ? 0.2 : (blueprint.temperature ?? 0.15),
               },
               chunk: replChunk,
-              maxExcerptChars: isLocal ? (attempt === 1 ? 550 : 280) : 1200,
+              maxExcerptChars: isLocal ? (attempt === 1 ? 1000 : 800) : 1200,
               priorStems: [...existingStems, ...inRunStems],
               target: replTarget,
               topicName: replTopicName,
@@ -844,8 +867,9 @@ export async function executeGenerationRun(
             ...existingPriorItems,
             ...inRunPriorItems,
           ];
-          const replValidation = await validateQuestionCandidate({
-            chunkText: replChunk?.text,
+          let activeReplChunk = replChunk;
+          let replValidation = await validateQuestionCandidate({
+            chunkText: activeReplChunk?.text,
             citationAnchor: replItem.citation_anchor,
             duplicatePolicy: blueprint.duplicate_policy,
             embeddingCache: inRunEmbeddingCache,
@@ -859,22 +883,91 @@ export async function executeGenerationRun(
             semanticChunkSimilarity: replTarget.topicId
               ? (topicVectorScores
                   .get(replTarget.topicId)
-                  ?.get(replChunk?.id ?? '') ?? null)
+                  ?.get(activeReplChunk?.id ?? '') ?? null)
               : null,
             stem: replItem.stem,
             useEmbeddings: true,
           });
-          const maxSim = replValidation.duplicate.maxSimilarity;
 
-          if (blueprint.duplicate_policy === 'PREVENT' && maxSim >= 0.82) {
-            const { error: dupFailErr } = await client
+          let replValAttempt = 0;
+          while (
+            replValidation.overallResult === 'FAIL' &&
+            replValAttempt < MAX_VALIDATION_RETRIES
+          ) {
+            replValAttempt++;
+            const failedChecks = replValidation.checks.filter(
+              (c) => c.result === 'FAIL',
+            );
+            const failedReasons = failedChecks.map(
+              (c) =>
+                `[${c.check_type}] ${c.reason || 'Validation check failed.'}`,
+            );
+            const needsAltChunk = failedChecks.some(
+              (c) =>
+                c.check_type === 'GROUNDING' || c.check_type === 'DUPLICATE',
+            );
+            const nextReplChunk = needsAltChunk
+              ? sortedPoolChunks.find(
+                  (c) =>
+                    !usedChunkIds.has(c.id) && c.id !== activeReplChunk?.id,
+                ) ||
+                sortedPoolChunks[
+                  ((replSeqNum + replValAttempt) * 3) % sortedPoolChunks.length
+                ] ||
+                activeReplChunk
+              : activeReplChunk;
+            try {
+              const retryReplItem = await synthesizeQuestionItem({
+                attempt: replValAttempt + 1,
+                blueprint: {
+                  ...blueprint,
+                  temperature: isLocal ? 0.2 : (blueprint.temperature ?? 0.15),
+                },
+                chunk: nextReplChunk,
+                maxExcerptChars: isLocal ? 800 : 1200,
+                priorStems: [...existingStems, ...inRunStems],
+                target: replTarget,
+                topicName: replTopicName,
+                validationFeedback: failedReasons,
+              });
+              const retryReplValidation = await validateQuestionCandidate({
+                chunkText: nextReplChunk?.text,
+                citationAnchor: retryReplItem.citation_anchor,
+                duplicatePolicy: blueprint.duplicate_policy,
+                embeddingCache: inRunEmbeddingCache,
+                explanation: retryReplItem.explanation,
+                modelAnswer: retryReplItem.model_answer,
+                options: retryReplItem.options,
+                priorItems: allPriorItems,
+                questionType: replTarget.typeSlug,
+                requestedBloom: replTarget.bloomSlug,
+                requestedStyle: replTarget.styleSlug,
+                semanticChunkSimilarity: null,
+                stem: retryReplItem.stem,
+                useEmbeddings: true,
+              });
+              replItem = retryReplItem;
+              activeReplChunk = nextReplChunk;
+              replValidation = retryReplValidation;
+            } catch (rRetryErr) {
+              logGen(
+                `Replacement item #${replSeqNum} validation retry ${replValAttempt} failed`,
+                rRetryErr instanceof Error
+                  ? rRetryErr.message
+                  : String(rRetryErr),
+              );
+            }
+          }
+
+          if (replValidation.overallResult === 'FAIL') {
+            const { error: replValFailErr } = await client
               .from('generation_plan_items')
               .update({ status: 'FAILED' })
               .eq('id', replPlanItemId);
-            if (dupFailErr) {
+            if (replValFailErr) {
               console.warn(
-                `[QuestionGenerator] Failed to mark duplicate replenishment plan item ${replPlanItemId} as FAILED:`,
-                dupFailErr.message,
+                `[QuestionGenerator] Failed to mark invalid replenishment plan item ${replPlanItemId} as FAILED:`,
+                replValFailErr.message,
               );
             }
           } else {
@@ -888,7 +981,7 @@ export async function executeGenerationRun(
                 projectId,
                 refs,
                 runId,
-                selectedChunkId: replChunk?.id,
+                selectedChunkId: activeReplChunk?.id,
                 target: replTarget,
                 validationSummary: replValidation,
               });

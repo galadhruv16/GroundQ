@@ -1,6 +1,15 @@
 import { BANNED_BRAND_NOISE } from '../../lib/text-constants.js';
-import { tokenizeContent } from './text-metrics.js';
+import { computeCosineSimilarity, tokenizeContent } from './text-metrics.js';
 import type { CheckResultStatus, ValidationCheckRecord } from './types.js';
+
+export const DISTRACTOR_SIMILARITY_MIN = 0.35;
+export const DISTRACTOR_SIMILARITY_MAX = 0.8;
+
+export interface DistractorCosineScore {
+  in_band: boolean;
+  option_text: string;
+  similarity_to_key: number;
+}
 
 const GIVEAWAY_OPTION_PATTERNS = [
   /^all of the above$/i,
@@ -338,5 +347,92 @@ export function evaluateBloomAndStyleAlignment(params: {
       result: styleResult,
       score: styleScore,
     },
+  };
+}
+
+/**
+ * Evaluates MCQ distractor-to-key cosine similarity against the [0.35, 0.80] plausibility band.
+ * Emits NOT_APPLICABLE when embeddings are unavailable or item is not MCQ, and WARNING
+ * (non-fatal) when any distractor is either too unrelated (< 0.35) or too close to the key (> 0.80).
+ */
+export async function evaluateDistractorQuality(params: {
+  embedFn?: (text: string) => Promise<number[] | null>;
+  embeddingCache?: Map<string, number[]>;
+  options?: Array<{ is_correct: boolean; option_text: string }>;
+  questionType: string;
+  useEmbeddings?: boolean;
+}): Promise<{
+  reason: string | null;
+  result: CheckResultStatus;
+  scores: DistractorCosineScore[];
+}> {
+  if (
+    params.questionType.toUpperCase() !== 'MCQ' ||
+    !params.useEmbeddings ||
+    !params.embedFn
+  ) {
+    return { reason: null, result: 'NOT_APPLICABLE', scores: [] };
+  }
+
+  const opts = params.options ?? [];
+  const correctOpts = opts.filter((o) => o.is_correct);
+  const distractors = opts.filter((o) => !o.is_correct);
+  if (correctOpts.length !== 1 || distractors.length === 0) {
+    return { reason: null, result: 'NOT_APPLICABLE', scores: [] };
+  }
+
+  const getEmbedding = async (text: string): Promise<number[] | null> => {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const cached = params.embeddingCache?.get(trimmed);
+    if (cached) return cached;
+    const vec = await params.embedFn!(trimmed).catch(() => null);
+    if (vec && params.embeddingCache) {
+      params.embeddingCache.set(trimmed, vec);
+    }
+    return vec;
+  };
+
+  const keyVec = await getEmbedding(correctOpts[0]!.option_text);
+  if (!keyVec) {
+    return { reason: null, result: 'NOT_APPLICABLE', scores: [] };
+  }
+
+  const scores: DistractorCosineScore[] = [];
+  for (const d of distractors) {
+    const vec = await getEmbedding(d.option_text);
+    if (!vec) continue;
+    const sim = Number(computeCosineSimilarity(keyVec, vec).toFixed(3));
+    scores.push({
+      in_band:
+        sim >= DISTRACTOR_SIMILARITY_MIN && sim <= DISTRACTOR_SIMILARITY_MAX,
+      option_text: d.option_text,
+      similarity_to_key: sim,
+    });
+  }
+
+  if (scores.length === 0) {
+    return { reason: null, result: 'NOT_APPLICABLE', scores: [] };
+  }
+
+  const outOfBand = scores.filter((s) => !s.in_band);
+  if (outOfBand.length > 0) {
+    const details = outOfBand
+      .map(
+        (s) =>
+          `"${s.option_text.slice(0, 32)}"=${s.similarity_to_key.toFixed(2)}`,
+      )
+      .join(', ');
+    return {
+      reason: `Distractor cosine similarity outside [${DISTRACTOR_SIMILARITY_MIN.toFixed(2)}, ${DISTRACTOR_SIMILARITY_MAX.toFixed(2)}] band (${details}).`,
+      result: 'WARNING',
+      scores,
+    };
+  }
+
+  return {
+    reason: null,
+    result: 'PASS',
+    scores,
   };
 }

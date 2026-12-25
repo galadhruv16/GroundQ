@@ -258,6 +258,7 @@ export type BulkRegenerateQuestionsRequest = z.infer<
 >;
 
 export const analyzePyqRequestSchema = z.object({
+  bypass_cache: z.boolean().optional(),
   model: z.string().trim().min(1).optional(),
   provider: z.enum(['gemini', 'ollama', 'groq']).optional(),
 });
@@ -287,11 +288,14 @@ export const pyqAnalysisPatternSchema = z.object({
     hard: z.number().min(0).max(100),
     medium: z.number().min(0).max(100),
   }),
+  fallback_reason: z.string().optional(),
   format_distribution: z.object({
     long_answer: z.number().min(0).max(100),
     mcq: z.number().min(0).max(100),
     short_answer: z.number().min(0).max(100),
   }),
+  is_fallback: z.boolean().optional(),
+  model_used: z.string().optional(),
   recurring_themes: z.array(z.string().trim()),
   resource_id: z.string().uuid(),
   resource_name: z.string().trim(),

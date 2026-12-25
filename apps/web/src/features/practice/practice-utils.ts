@@ -66,10 +66,12 @@ export function formatSavedTimestamp(timestamp: number): string {
 }
 
 export interface PracticeEvaluation {
+  autoGradableCount: number;
   bloomStats: Array<{ correct: number; name: string; total: number }>;
   correctCount: number;
   earnedMarks: number;
   gradeLabel: string;
+  pendingSelfReviewCount: number;
   percent: number;
   totalCount: number;
   totalMarks: number;
@@ -82,6 +84,8 @@ export function evaluatePracticeAttempt(
   let correctCount = 0;
   let earnedMarks = 0;
   let totalMarks = 0;
+  let autoGradableCount = 0;
+  let pendingSelfReviewCount = 0;
 
   const bloomStats: Record<
     string,
@@ -89,10 +93,16 @@ export function evaluatePracticeAttempt(
   > = {};
 
   for (const q of questions) {
+    const opts = normalizeQuestionOptions(q);
+    if (opts.length === 0) {
+      pendingSelfReviewCount += 1;
+      continue;
+    }
+
+    autoGradableCount += 1;
     const qMarks = 4;
     totalMarks += qMarks;
 
-    const opts = normalizeQuestionOptions(q);
     const correctOpt = opts.find((o) => o.is_correct);
     const studentAnsId = selectedAnswers[q.id];
     const isCorrect = Boolean(correctOpt && studentAnsId === correctOpt.id);
@@ -116,16 +126,25 @@ export function evaluatePracticeAttempt(
     totalMarks > 0 ? Math.round((earnedMarks / totalMarks) * 100) : 0;
 
   let gradeLabel = 'Needs Review';
-  if (percent >= 90) gradeLabel = 'Exemplary / High Distinction';
-  else if (percent >= 80) gradeLabel = 'Distinction / Grade A';
-  else if (percent >= 70) gradeLabel = 'Proficient / Grade B';
-  else if (percent >= 60) gradeLabel = 'Pass / Grade C';
+  if (autoGradableCount === 0) {
+    gradeLabel = 'Pending Self-Review';
+  } else if (percent >= 90) {
+    gradeLabel = 'Exemplary / High Distinction';
+  } else if (percent >= 80) {
+    gradeLabel = 'Distinction / Grade A';
+  } else if (percent >= 70) {
+    gradeLabel = 'Proficient / Grade B';
+  } else if (percent >= 60) {
+    gradeLabel = 'Pass / Grade C';
+  }
 
   return {
+    autoGradableCount,
     bloomStats: Object.values(bloomStats),
     correctCount,
     earnedMarks,
     gradeLabel,
+    pendingSelfReviewCount,
     percent,
     totalCount: questions.length,
     totalMarks,

@@ -294,7 +294,7 @@ export function ProjectExportStudioPage({
                     fontSize={studio.fontSize}
                     includeBloom={studio.includeBloom}
                     includeGrounding={studio.includeGrounding}
-                    includedQuestions={studio.includedQuestions}
+                    includedQuestions={studio.orderedQuestions}
                     printMargin={studio.printMargin}
                     questionMarks={studio.questionMarks}
                     totalCalculatedMarks={studio.totalCalculatedMarks}

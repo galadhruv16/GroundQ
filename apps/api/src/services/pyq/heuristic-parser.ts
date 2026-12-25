@@ -142,9 +142,9 @@ export function parsePyqHeuristically(
   }
 
   const rawFormat = {
-    long_answer: Math.max(longCount, 2),
-    mcq: Math.max(estimatedMcqCount, 4),
-    short_answer: Math.max(shortCount, 4),
+    long_answer: longCount,
+    mcq: estimatedMcqCount,
+    short_answer: shortCount,
   };
 
   const formatDistribution = normalizePercentages(rawFormat, {
@@ -155,27 +155,12 @@ export function parsePyqHeuristically(
 
   // 4. Detect Bloom Taxonomy levels via precompiled verb patterns
   const rawBloom = {
-    analyze: Math.max(
-      countPatternMatches(fullText, BLOOM_VERB_REGEXES.analyze),
-      3,
-    ),
-    apply: Math.max(countPatternMatches(fullText, BLOOM_VERB_REGEXES.apply), 3),
-    create: Math.max(
-      countPatternMatches(fullText, BLOOM_VERB_REGEXES.create),
-      1,
-    ),
-    evaluate: Math.max(
-      countPatternMatches(fullText, BLOOM_VERB_REGEXES.evaluate),
-      1,
-    ),
-    remember: Math.max(
-      countPatternMatches(fullText, BLOOM_VERB_REGEXES.remember),
-      2,
-    ),
-    understand: Math.max(
-      countPatternMatches(fullText, BLOOM_VERB_REGEXES.understand),
-      2,
-    ),
+    analyze: countPatternMatches(fullText, BLOOM_VERB_REGEXES.analyze),
+    apply: countPatternMatches(fullText, BLOOM_VERB_REGEXES.apply),
+    create: countPatternMatches(fullText, BLOOM_VERB_REGEXES.create),
+    evaluate: countPatternMatches(fullText, BLOOM_VERB_REGEXES.evaluate),
+    remember: countPatternMatches(fullText, BLOOM_VERB_REGEXES.remember),
+    understand: countPatternMatches(fullText, BLOOM_VERB_REGEXES.understand),
   };
 
   const bloomDistribution = normalizePercentages(rawBloom, {
@@ -287,6 +272,7 @@ export function parsePyqHeuristically(
     detected_marks_total: Math.max(totalMarks, 50),
     difficulty_distribution: difficultyDistribution,
     format_distribution: formatDistribution,
+    is_fallback: true,
     recurring_themes: themesArray,
     resource_id: resourceId,
     resource_name: resourceName,

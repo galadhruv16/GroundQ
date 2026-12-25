@@ -200,7 +200,7 @@ export function AnswerKeyPreview({
         <span className="font-serif italic text-center">
           CONFIDENTIAL • DO NOT DISTRIBUTE TO CANDIDATES
         </span>
-        <span>[Page 1 of 1]</span>
+        <span>{courseCode}</span>
       </div>
     </article>
   );

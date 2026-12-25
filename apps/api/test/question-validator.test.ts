@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import {
   computeCosineSimilarity,
   evaluateBloomAndStyleAlignment,
+  evaluateDistractorQuality,
   evaluateGrounding,
   evaluateSemanticDuplicate,
   validateQuestionCandidate,
@@ -151,6 +152,66 @@ describe('question-validator multi-gate suite', () => {
       'MCQ_VALIDITY',
       'DUPLICATE',
     ]);
+  });
+
+  it('evaluates MCQ distractor cosine band [0.35, 0.80] and downgrades PASS to WARNING when out of band', async () => {
+    const keyVec = [1, 0];
+    // cos([1,0], [0.6, 0.8]) = 0.60 (in band)
+    const inBandVec = [0.6, 0.8];
+    // cos([1,0], [0.95, 0.312]) ~= 0.95 (too close to key)
+    const tooCloseVec = [0.95, Math.sqrt(1 - 0.95 * 0.95)];
+    // cos([1,0], [0.1, 0.995]) ~= 0.10 (too unrelated)
+    const tooFarVec = [0.1, Math.sqrt(1 - 0.1 * 0.1)];
+
+    const inBandResult = await evaluateDistractorQuality({
+      embedFn: async (text) => (text === 'KEY' ? keyVec : inBandVec),
+      options: [
+        { is_correct: true, option_text: 'KEY' },
+        { is_correct: false, option_text: 'D1' },
+        { is_correct: false, option_text: 'D2' },
+        { is_correct: false, option_text: 'D3' },
+      ],
+      questionType: 'MCQ',
+      useEmbeddings: true,
+    });
+    expect(inBandResult.result).toBe('PASS');
+    expect(inBandResult.scores).toHaveLength(3);
+    expect(inBandResult.scores.every((s) => s.in_band)).toBe(true);
+
+    const outOfBandSummary = await validateQuestionCandidate({
+      chunkText:
+        'Raft elects a leader via majority quorum votes and guarantees Log Matching across replicated entries.',
+      citationAnchor: 'majority quorum votes',
+      duplicatePolicy: 'PREVENT',
+      embedFn: async (text) => {
+        if (text === 'Majority cluster quorum') return keyVec;
+        if (text === 'Near-identical quorum phrase') return tooCloseVec;
+        if (text === 'Totally unrelated cheese') return tooFarVec;
+        return inBandVec;
+      },
+      explanation: 'Majority quorum ensures at most one leader per term.',
+      options: [
+        { is_correct: false, option_text: 'Near-identical quorum phrase' },
+        { is_correct: true, option_text: 'Majority cluster quorum' },
+        { is_correct: false, option_text: 'Totally unrelated cheese' },
+        { is_correct: false, option_text: 'Balanced distractor phrase' },
+      ],
+      priorItems: [],
+      questionType: 'MCQ',
+      requestedBloom: 'evaluate',
+      requestedStyle: 'SCENARIO',
+      stem: 'Given a 5-node Raft cluster experiencing a split, justify why a leader requires a majority cluster quorum to commit entries.',
+      useEmbeddings: true,
+    });
+
+    const mcqCheck = outOfBandSummary.checks.find(
+      (c) => c.check_type === 'MCQ_VALIDITY',
+    );
+    expect(mcqCheck?.result).toBe('WARNING');
+    expect(Array.isArray(mcqCheck?.evidence?.distractor_cosine_scores)).toBe(
+      true,
+    );
+    expect(outOfBandSummary.overallResult).toBe('REVIEW');
   });
 });
 

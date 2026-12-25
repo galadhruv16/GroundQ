@@ -84,4 +84,46 @@ describe('practice-utils option normalization & grading', () => {
     ]);
     expect(letter).toBe('—');
   });
+
+  it('excludes subjective items from auto-graded MCQ percentage and reports pendingSelfReviewCount', () => {
+    const mcq: QuestionItem = {
+      current_version: {
+        bloom_levels: { name: 'Apply', slug: 'apply' },
+        question_options: [
+          { id: 'o1', is_correct: true, option_text: 'Correct' },
+          { id: 'o2', is_correct: false, option_text: 'Wrong' },
+        ],
+        question_text: 'MCQ question',
+        question_types: { name: 'MCQ', slug: 'MCQ' },
+      },
+      id: 'q-mcq',
+      sort_order: 1,
+      status: 'ACCEPTED',
+    };
+    const subjective: QuestionItem = {
+      current_version: {
+        bloom_levels: { name: 'Evaluate', slug: 'evaluate' },
+        model_answer: 'Detailed rubric answer.',
+        question_options: [],
+        question_text: 'Explain deadlock prevention trade-offs.',
+        question_types: { name: 'Short Answer', slug: 'SHORT_ANSWER' },
+      },
+      id: 'q-sa',
+      sort_order: 2,
+      status: 'ACCEPTED',
+    };
+
+    const mixed = evaluatePracticeAttempt([mcq, subjective], { 'q-mcq': 'o1' });
+    expect(mixed.autoGradableCount).toBe(1);
+    expect(mixed.pendingSelfReviewCount).toBe(1);
+    expect(mixed.correctCount).toBe(1);
+    expect(mixed.percent).toBe(100);
+    expect(mixed.totalMarks).toBe(4);
+    expect(mixed.gradeLabel).toBe('Exemplary / High Distinction');
+
+    const subjectiveOnly = evaluatePracticeAttempt([subjective], {});
+    expect(subjectiveOnly.autoGradableCount).toBe(0);
+    expect(subjectiveOnly.pendingSelfReviewCount).toBe(1);
+    expect(subjectiveOnly.gradeLabel).toBe('Pending Self-Review');
+  });
 });

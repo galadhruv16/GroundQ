@@ -2,46 +2,33 @@ import type { FormEvent } from 'react';
 import { Icon } from '../../app/components/ui';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import type { TopicWithSubtopics } from '../../types/domain';
-import type { ProjectResourceOption } from './useProjectTopics';
 
 export interface AddTopicDrawerProps {
-  bloomDepth: string;
   description: string;
   isOpen: boolean;
   modules: TopicWithSubtopics[];
-  onBloomDepthChange: (val: string) => void;
   onClose: () => void;
   onDescriptionChange: (val: string) => void;
   onParentChange: (val: string) => void;
-  onSourceChange: (val: string) => void;
   onSubmit: (e: FormEvent) => void;
   onTitleChange: (val: string) => void;
   parentId: string;
-  projectResources: ProjectResourceOption[];
-  sourceResource: string;
   title: string;
 }
 
 export function AddTopicDrawer({
-  bloomDepth,
   description,
   isOpen,
   modules,
-  onBloomDepthChange,
   onClose,
   onDescriptionChange,
   onParentChange,
-  onSourceChange,
   onSubmit,
   onTitleChange,
   parentId,
-  projectResources,
-  sourceResource,
   title,
 }: AddTopicDrawerProps) {
   useEscapeKey(isOpen, onClose);
-
-  const readyResources = projectResources.filter((r) => r.status === 'READY');
 
   return (
     <div
@@ -134,72 +121,6 @@ export function AddTopicDrawer({
               type="text"
               value={title}
             />
-          </div>
-
-          <div className="space-y-1">
-            <label
-              className="block font-label-md text-label-md text-on-surface font-medium uppercase"
-              htmlFor="drawer-bloom-depth"
-            >
-              Pedagogical Depth (Bloom&apos;s Taxonomy)
-            </label>
-            <select
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface font-body-md text-body-md shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 border border-outline-variant/30"
-              id="drawer-bloom-depth"
-              onChange={(e) => onBloomDepthChange(e.target.value)}
-              value={bloomDepth}
-            >
-              <option value="Level 1: Remember">
-                Level 1: Remember (Definitions, syntax &amp; recall)
-              </option>
-              <option value="Level 2: Understand">
-                Level 2: Understand (Core concepts &amp; explanation)
-              </option>
-              <option value="Level 3: Apply">
-                Level 3: Apply (Implementation &amp; problem solving)
-              </option>
-              <option value="Level 4: Analyze">
-                Level 4: Analyze (Structure analysis, trade-offs &amp;
-                invariants)
-              </option>
-              <option value="Level 5: Evaluate">
-                Level 5: Evaluate (Verification, complexity &amp; comparative
-                critique)
-              </option>
-              <option value="Level 6: Synthesize">
-                Level 6: Synthesize (Algorithm design &amp; system integration)
-              </option>
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <label
-              className="block font-label-md text-label-md text-on-surface font-medium uppercase"
-              htmlFor="drawer-source"
-            >
-              Primary Corroborating Source
-            </label>
-            <select
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface font-body-md text-body-md shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 border border-outline-variant/30"
-              id="drawer-source"
-              onChange={(e) => onSourceChange(e.target.value)}
-              value={sourceResource}
-            >
-              <option value="">All Project Resources (Corpus-wide)</option>
-              {readyResources.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.original_filename}
-                  {r.chunk_count !== undefined
-                    ? ` (${r.chunk_count} Chunks)`
-                    : ''}
-                </option>
-              ))}
-              {readyResources.length === 0 && (
-                <option disabled value="__none">
-                  No processed resources in project
-                </option>
-              )}
-            </select>
           </div>
 
           <div className="space-y-1">

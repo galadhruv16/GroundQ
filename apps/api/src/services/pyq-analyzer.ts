@@ -4,8 +4,10 @@ import {
   type PyqAnalysisPattern,
 } from '@groundq/contracts';
 import { getAIProvider } from '../ai/providers/ai-provider.js';
+import { env } from '../config/env.js';
 import { HttpError } from '../lib/http-error.js';
 import { safeParseJson, stripMarkdownCodeFence } from '../lib/json-utils.js';
+import { resolveDefaultModel } from '../lib/route-helpers.js';
 import {
   clearPyqPatternCache,
   getCachedPyqPattern,
@@ -27,6 +29,7 @@ export {
 };
 
 export interface AnalyzePyqOptions {
+  bypassCache?: boolean;
   client: SupabaseClient;
   model?: string;
   projectId: string;
@@ -41,7 +44,8 @@ export interface AnalyzePyqOptions {
 export async function analyzePyqPattern(
   options: AnalyzePyqOptions,
 ): Promise<PyqAnalysisPattern> {
-  const { client, projectId, resourceId, provider, model } = options;
+  const { bypassCache, client, projectId, resourceId, provider, model } =
+    options;
 
   // 1. ALWAYS verify resource belongs to project and is unarchived BEFORE touching cache
   const { data: resource, error: resError } = await client
@@ -63,10 +67,19 @@ export async function analyzePyqPattern(
     );
   }
 
-  // 2. Check project-scoped in-memory cache
-  const cached = getCachedPyqPattern(resourceId, projectId);
-  if (cached) {
-    return cached;
+  const chosenProvider = provider || 'ollama';
+  const chosenModel = resolveDefaultModel(chosenProvider, model);
+
+  // 2. Check project- and provider/model-scoped in-memory cache (AI results only)
+  if (!bypassCache) {
+    const cached = getCachedPyqPattern(resourceId, projectId, {
+      model: chosenModel,
+      provider: chosenProvider,
+      requireAi: true,
+    });
+    if (cached) {
+      return cached;
+    }
   }
 
   // 3. Fetch resource chunks from Supabase
@@ -104,7 +117,7 @@ export async function analyzePyqPattern(
   );
 
   // 4. Execute AI Extraction via configured provider
-  const chosenProvider = provider || 'ollama';
+  const timeoutMs = chosenProvider === 'ollama' ? env.OLLAMA_TIMEOUT_MS : 45000;
 
   const systemPrompt = `You are a university academic dean and psychometrician specializing in Bloom's Revised Taxonomy (Remember, Understand, Apply, Analyze, Evaluate, Create) and exam blueprint analysis.
 Analyze the provided previous-year question (PYQ) paper and extract its exact structural, cognitive, and difficulty blueprint.
@@ -157,13 +170,13 @@ Important Rules:
 - Do NOT output preamble, explanations, or code blocks. Output pure JSON only.`;
 
   try {
-    const aiProvider = getAIProvider(chosenProvider, model);
+    const aiProvider = getAIProvider(chosenProvider, chosenModel);
     const rawResponse = await aiProvider.generate({
       format: 'json',
       prompt: userPrompt,
       system: systemPrompt,
       temperature: 0.1,
-      timeoutMs: 30000,
+      timeoutMs,
     });
 
     const cleaned = stripMarkdownCodeFence(rawResponse);
@@ -201,6 +214,8 @@ Important Rules:
           : fallbackPattern.detected_marks_total,
       difficulty_distribution: difficultyNormalized,
       format_distribution: formatNormalized,
+      is_fallback: false,
+      model_used: chosenModel,
       recurring_themes:
         Array.isArray(parsedJson.recurring_themes) &&
         parsedJson.recurring_themes.length > 0
@@ -231,48 +246,78 @@ Important Rules:
     };
 
     const validated = pyqAnalysisPatternSchema.safeParse(candidatePattern);
-    const pattern = validated.success ? validated.data : fallbackPattern;
+    const pattern: PyqAnalysisPattern = validated.success
+      ? validated.data
+      : {
+          ...fallbackPattern,
+          fallback_reason: 'AI response failed PYQ pattern schema validation',
+          is_fallback: true,
+          model_used: `${chosenModel}-heuristic-fallback`,
+        };
 
-    setCachedPyqPattern(resourceId, pattern, projectId);
+    setCachedPyqPattern(resourceId, pattern, projectId, {
+      model: chosenModel,
+      provider: chosenProvider,
+      source: pattern.is_fallback ? 'heuristic' : 'ai',
+    });
 
-    // Persist pattern into latest resource_processing_runs metadata if a run exists
-    try {
-      const { data: latestRun, error: latestRunErr } = await client
-        .from('resource_processing_runs')
-        .select('id, metadata')
-        .eq('resource_id', resourceId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!latestRunErr && latestRun) {
-        const existingMeta =
-          (latestRun.metadata as Record<string, unknown>) || {};
-        const { error: metaErr } = await client
+    // Persist non-fallback AI pattern into latest resource_processing_runs metadata if a run exists
+    if (!pattern.is_fallback) {
+      try {
+        const { data: latestRun, error: latestRunErr } = await client
           .from('resource_processing_runs')
-          .update({
-            metadata: {
-              ...existingMeta,
-              pyq_pattern: pattern,
-            },
-          })
-          .eq('id', latestRun.id);
+          .select('id, metadata')
+          .eq('resource_id', resourceId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
 
-        if (metaErr) {
-          console.warn(
-            `[PyqAnalyzer] Failed to persist pattern metadata for run ${latestRun.id}:`,
-            metaErr.message,
-          );
+        if (!latestRunErr && latestRun) {
+          const existingMeta =
+            (latestRun.metadata as Record<string, unknown>) || {};
+          const { error: metaErr } = await client
+            .from('resource_processing_runs')
+            .update({
+              metadata: {
+                ...existingMeta,
+                pyq_pattern: pattern,
+              },
+            })
+            .eq('id', latestRun.id);
+
+          if (metaErr) {
+            console.warn(
+              `[PyqAnalyzer] Failed to persist pattern metadata for run ${latestRun.id}:`,
+              metaErr.message,
+            );
+          }
         }
+      } catch {
+        // Non-fatal metadata update
       }
-    } catch {
-      // Non-fatal metadata update
     }
 
     return pattern;
-  } catch {
-    setCachedPyqPattern(resourceId, fallbackPattern, projectId);
-    return fallbackPattern;
+  } catch (err) {
+    const fallbackReason =
+      err instanceof Error
+        ? err.message
+        : String(err || 'PYQ AI analysis failed');
+    const fallbackResult: PyqAnalysisPattern = {
+      ...fallbackPattern,
+      fallback_reason: fallbackReason,
+      is_fallback: true,
+      model_used: `${chosenModel}-heuristic-fallback`,
+    };
+    console.warn(
+      `[PyqAnalyzer] Model analysis (${chosenProvider}/${chosenModel}) failed, using heuristic fallback: ${fallbackReason}`,
+    );
+    setCachedPyqPattern(resourceId, fallbackResult, projectId, {
+      model: chosenModel,
+      provider: chosenProvider,
+      source: 'heuristic',
+    });
+    return fallbackResult;
   }
 }
 
@@ -346,7 +391,9 @@ export async function listProjectPyqPatterns(
       if (storedPattern) {
         const parsed = pyqAnalysisPatternSchema.safeParse(storedPattern);
         if (parsed.success) {
-          setCachedPyqPattern(res.id, parsed.data, projectId);
+          setCachedPyqPattern(res.id, parsed.data, projectId, {
+            source: parsed.data.is_fallback ? 'heuristic' : 'ai',
+          });
           patternByResourceId.set(res.id, parsed.data);
           continue;
         }
@@ -384,7 +431,9 @@ export async function listProjectPyqPatterns(
           res.id,
           res.original_filename,
         );
-        setCachedPyqPattern(res.id, heuristic, projectId);
+        setCachedPyqPattern(res.id, heuristic, projectId, {
+          source: 'heuristic',
+        });
         patternByResourceId.set(res.id, heuristic);
       }
     }

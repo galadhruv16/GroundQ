@@ -6,7 +6,6 @@ export interface ResourcesTableProps {
   analyzingPyqResourceId: string | null;
   onAnalyzePyq: (resource: ResourceItem) => void;
   onArchive: (id: string) => void;
-  onCancelProcessing: (id: string) => void;
   onSelectResource: (resource: ResourceItem) => void;
   onStartProcessing: (id: string) => void;
   resources: ResourceItem[];
@@ -17,7 +16,6 @@ export function ResourcesTable({
   analyzingPyqResourceId,
   onAnalyzePyq,
   onArchive,
-  onCancelProcessing,
   onSelectResource,
   onStartProcessing,
   resources,
@@ -59,15 +57,8 @@ export function ResourcesTable({
               const filename = res.original_filename || '';
               const ext = filename.split('.').pop()?.toLowerCase() || 'pdf';
               const isPptx =
-                ext === 'pptx' ||
-                ext === 'ppt' ||
-                res.resource_kind === 'PRESENTATION';
-              const isDocx = ext === 'docx' || ext === 'doc';
-              const isImage = ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
-              const isVisionOcr = Boolean(
-                res.metadata?.ocr_applied ||
-                res.metadata?.reason === 'SCANNED_OR_HANDWRITTEN_PDF',
-              );
+                ext === 'pptx' || res.resource_kind === 'PRESENTATION';
+              const isDocx = ext === 'docx';
 
               return (
                 <tr
@@ -87,11 +78,9 @@ export function ResourcesTable({
                               ? 'bg-error-container text-error'
                               : isPptx
                                 ? 'bg-amber-500/15 text-amber-700'
-                                : isImage
-                                  ? 'bg-emerald-500/15 text-emerald-700'
-                                  : isDocx
-                                    ? 'bg-blue-500/15 text-blue-700'
-                                    : 'bg-primary/10 text-primary'
+                                : isDocx
+                                  ? 'bg-blue-500/15 text-blue-700'
+                                  : 'bg-primary/10 text-primary'
                         }`}
                       >
                         <Icon
@@ -102,11 +91,9 @@ export function ResourcesTable({
                                 ? 'alert'
                                 : isPptx
                                   ? 'layers'
-                                  : isImage
-                                    ? 'chart'
-                                    : isDocx
-                                      ? 'file'
-                                      : 'pdf'
+                                  : isDocx
+                                    ? 'file'
+                                    : 'pdf'
                           }
                           size={18}
                         />
@@ -121,19 +108,9 @@ export function ResourcesTable({
                               PPTX
                             </span>
                           )}
-                          {isImage && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-800 border border-emerald-500/25">
-                              IMAGE
-                            </span>
-                          )}
                           {isDocx && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/15 text-blue-800 border border-blue-500/25">
                               DOCX
-                            </span>
-                          )}
-                          {isVisionOcr && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-800 border border-purple-500/30">
-                              ✦ VISION OCR
                             </span>
                           )}
                           {isReady && (
@@ -189,8 +166,6 @@ export function ResourcesTable({
                     {res.page_count ? (
                       isPptx ? (
                         `${res.page_count} slides`
-                      ) : isImage ? (
-                        '1 image'
                       ) : (
                         `${res.page_count} pp`
                       )
@@ -214,13 +189,11 @@ export function ResourcesTable({
                             READY
                           </span>
                           <span className="font-label-sm text-label-sm text-on-surface-variant">
-                            {isVisionOcr
-                              ? 'Vision Multimodal OCR'
-                              : isPptx
-                                ? 'Slide Parser'
-                                : isDocx
-                                  ? 'DOCX Parser'
-                                  : 'Digital Parser'}
+                            {isPptx
+                              ? 'Slide Parser'
+                              : isDocx
+                                ? 'DOCX Parser'
+                                : 'Digital Parser'}
                           </span>
                         </div>
                         <div className="text-label-sm font-label-sm text-on-surface-variant">
@@ -333,13 +306,13 @@ export function ResourcesTable({
                       )}
 
                       {isProcessing && (
-                        <button
-                          className="px-2.5 py-1 rounded bg-surface-container text-error hover:bg-error-container hover:text-on-error-container font-label-sm text-label-sm transition-all"
-                          onClick={() => onCancelProcessing(res.id)}
-                          type="button"
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary/10 text-primary font-label-sm text-label-sm font-medium border border-primary/20"
+                          title="Backend processing runs asynchronously and cannot be cancelled mid-flight"
                         >
-                          Cancel
-                        </button>
+                          <Icon name="refresh" size={13} />
+                          <span>Running...</span>
+                        </span>
                       )}
 
                       {isReadyToProcess && (

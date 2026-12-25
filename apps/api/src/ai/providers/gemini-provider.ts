@@ -127,50 +127,10 @@ export class GeminiProvider implements AIProvider {
     throw lastError ?? new Error('All Gemini candidate models failed.');
   }
 
-  async embed(text: string): Promise<number[] | null> {
-    if (!this.apiKey) {
-      throw new Error(
-        'GEMINI_API_KEY is not configured for GeminiProvider.embed',
-      );
-    }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
-    try {
-      const url =
-        'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent';
-      const response = await fetch(url, {
-        body: JSON.stringify({
-          content: {
-            parts: [{ text }],
-          },
-          model: 'models/text-embedding-004',
-        }),
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': this.apiKey,
-        },
-        method: 'POST',
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Gemini embedding returned HTTP ${response.status}`);
-      }
-
-      const payload = (await response.json()) as {
-        embedding?: { values?: number[] };
-      };
-      if (!payload.embedding?.values) {
-        throw new Error('Gemini API returned no embedding values');
-      }
-      return payload.embedding.values;
-    } catch (err) {
-      throw new Error(
-        `Gemini embedding generation failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      clearTimeout(timeout);
-    }
+  async embed(_text: string): Promise<number[] | null> {
+    throw new Error(
+      'GeminiProvider does not support vector embeddings; GroundQ uses local Ollama nomic-embed-text:latest.',
+    );
   }
 }
 

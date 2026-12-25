@@ -254,15 +254,17 @@ topicsRouter.post('/infer', async (request, response, next) => {
       return sendNotFound(response, 'Project not found.');
     }
 
-    // Fetch chunks only from non-archived resources in this project
+    // Fetch chunks only from non-archived, non-PYQ resources in this project
     let chunksQuery = client
       .from('resource_chunks')
       .select(
-        'id, chunk_index, page_number, text, resource_id, resources!inner(archived_at)',
+        'id, chunk_index, page_number, text, resource_id, resources!inner(archived_at, resource_kind)',
       )
       .eq('project_id', projectId)
       .is('resources.archived_at', null)
-      .order('chunk_index', { ascending: true });
+      .neq('resources.resource_kind', 'PYQ')
+      .order('chunk_index', { ascending: true })
+      .range(0, 9999);
 
     if (
       parsedBody.data.resource_ids &&

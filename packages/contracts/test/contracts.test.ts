@@ -79,21 +79,20 @@ describe('shared contracts scaffold', () => {
       }).success,
     ).toBe(true);
 
-    expect(
-      uploadInitRequestSchema.safeParse({
-        ...validInit,
-        filename: 'whiteboard-notes.png',
-      }).success,
-    ).toBe(true);
-
-    // Reject unsupported formats
-    const unsupportedInit = {
-      ...validInit,
-      filename: 'malicious-script.exe',
-    };
-    expect(uploadInitRequestSchema.safeParse(unsupportedInit).success).toBe(
-      false,
-    );
+    // Reject legacy Office and image formats unsupported by Storage/ingestion
+    for (const filename of [
+      'legacy-notes.doc',
+      'legacy-slides.ppt',
+      'whiteboard-notes.png',
+      'scan.jpg',
+      'photo.jpeg',
+      'diagram.webp',
+      'malicious-script.exe',
+    ]) {
+      expect(
+        uploadInitRequestSchema.safeParse({ ...validInit, filename }).success,
+      ).toBe(false);
+    }
   });
 
   it('validates project create and update schemas with strict name and length boundaries', () => {

@@ -51,7 +51,7 @@ export function registerResourceUploadRoutes(router: Router): void {
         parsedBody.data;
       const resourceId = randomUUID();
       const safeFilename = sanitizeFilename(filename);
-      const bucketObjectKey = `${projectId}/${resourceId}/${safeFilename}`;
+      const bucketObjectKey = `${authUser.id}/${projectId}/${resourceId}/${safeFilename}`;
       const storagePath = `resources/${bucketObjectKey}`;
 
       const extMatch = filename.match(/\.([a-zA-Z0-9]+)$/);

@@ -113,7 +113,7 @@ export function UploadResourceModal({
           onDrop={onFileDrop}
         >
           <input
-            accept=".pdf,.docx,.doc,.pptx,.ppt"
+            accept=".pdf,.docx,.pptx"
             className="absolute inset-0 opacity-0 cursor-pointer"
             onChange={onFileInput}
             type="file"

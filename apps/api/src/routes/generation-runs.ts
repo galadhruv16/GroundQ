@@ -236,7 +236,14 @@ generationRunsRouter.get('/:runId', async (request, response, next) => {
       return sendNotFound(response, 'Generation run not found.');
     }
 
-    const [completedRes, totalRes] = await Promise.all([
+    const [
+      completedRes,
+      totalRes,
+      acceptedStatusRes,
+      availableStatusRes,
+      flaggedStatusRes,
+      rejectedStatusRes,
+    ] = await Promise.all([
       client
         .from('generation_plan_items')
         .select('id', { count: 'exact', head: true })
@@ -246,10 +253,42 @@ generationRunsRouter.get('/:runId', async (request, response, next) => {
         .from('generation_plan_items')
         .select('id', { count: 'exact', head: true })
         .eq('generation_run_id', runId),
+      client
+        .from('questions')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId)
+        .eq('project_id', projectId)
+        .eq('status', 'ACCEPTED')
+        .is('archived_at', null),
+      client
+        .from('questions')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId)
+        .eq('project_id', projectId)
+        .eq('status', 'AVAILABLE')
+        .is('archived_at', null),
+      client
+        .from('questions')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId)
+        .eq('project_id', projectId)
+        .eq('status', 'FLAGGED')
+        .is('archived_at', null),
+      client
+        .from('questions')
+        .select('id', { count: 'exact', head: true })
+        .eq('generation_run_id', runId)
+        .eq('project_id', projectId)
+        .eq('status', 'REJECTED')
+        .is('archived_at', null),
     ]);
 
     if (completedRes.error) throw completedRes.error;
     if (totalRes.error) throw totalRes.error;
+    if (acceptedStatusRes.error) throw acceptedStatusRes.error;
+    if (availableStatusRes.error) throw availableStatusRes.error;
+    if (flaggedStatusRes.error) throw flaggedStatusRes.error;
+    if (rejectedStatusRes.error) throw rejectedStatusRes.error;
 
     return response.json({
       data: {
@@ -257,6 +296,12 @@ generationRunsRouter.get('/:runId', async (request, response, next) => {
         progress: {
           completed_plan_items: completedRes.count ?? run.accepted_count,
           total_plan_items: totalRes.count ?? run.requested_count,
+        },
+        status_counts: {
+          accepted: acceptedStatusRes.count ?? 0,
+          available: availableStatusRes.count ?? 0,
+          flagged: flaggedStatusRes.count ?? 0,
+          rejected: rejectedStatusRes.count ?? 0,
         },
       },
     });

@@ -190,27 +190,27 @@ export interface InferenceEngineOption {
 
 export const INFERENCE_ENGINE_OPTIONS: InferenceEngineOption[] = [
   {
-    badge: 'RECOMMENDED · CLOUD',
+    badge: 'DEFAULT · LOCAL & PRIVATE',
     description:
-      'Instantaneous (1–3s) pedagogical synthesis with 500 RPD free quota and strong JSON schema adherence.',
+      'Runs completely offline on local Ollama hardware. Zero external API calls or cloud data transfer.',
+    id: 'ollama',
+    model: 'mistral:latest',
+    name: 'Local Ollama (Mistral 7B)',
+  },
+  {
+    badge: 'OPTIONAL · CLOUD',
+    description:
+      'Fast (1–3s) pedagogical synthesis with 500 RPD free quota and strong JSON schema adherence.',
     id: 'gemini',
     model: 'gemini-flash-lite-latest',
     name: 'Google Gemini Flash-Lite',
   },
   {
-    badge: 'HIGH QUOTA · 14,400 RPD',
+    badge: 'OPTIONAL · HIGH QUOTA',
     description:
       'Ultra-fast Llama 3.3 70B inference on Groq Cloud with high daily rate limits for heavy iteration.',
     id: 'groq',
     model: 'llama-3.3-70b-versatile',
     name: 'Groq Cloud (Llama 3.3 70B)',
-  },
-  {
-    badge: 'LOCAL · 100% PRIVATE',
-    description:
-      'Runs completely offline on local Ollama hardware. Zero external API calls or cloud data transfer.',
-    id: 'ollama',
-    model: 'qwen2.5:7b',
-    name: 'Local Ollama (Qwen 2.5)',
   },
 ];

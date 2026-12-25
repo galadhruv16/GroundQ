@@ -310,19 +310,8 @@ export async function processResourcePipeline(
       );
     }
 
-    // 5. Remove any stale chunks from prior processing runs before inserting the new batch
+    // 5. Insert new chunks FIRST under this processing_run_id so existing chunks remain intact on failure
     await updateRun({ metadata: { stage: 'PERSISTING_CHUNKS' } });
-    const { error: deleteError } = await client
-      .from('resource_chunks')
-      .delete()
-      .eq('resource_id', resourceId);
-
-    if (deleteError) {
-      throw new Error(
-        `Failed to clear prior resource chunks before re-indexing: ${deleteError.message}`,
-      );
-    }
-
     const chunkRows = chunks.map((chunk, idx) => ({
       chunk_index: chunk.chunkIndex,
       embedding: embeddings[idx] ?? undefined,
@@ -348,6 +337,71 @@ export async function processResourcePipeline(
         throw new Error(
           `Failed to insert chunk batch ${i}..${i + batch.length}: ${insertError.message}`,
         );
+      }
+    }
+
+    // 5b. Clean up ONLY unreferenced chunks from prior processing runs (preserve question_source_refs citations)
+    const { data: allResourceChunks, error: oldChunksErr } = await client
+      .from('resource_chunks')
+      .select('id, processing_run_id')
+      .eq('resource_id', resourceId)
+      .range(0, 9999);
+
+    if (oldChunksErr) {
+      console.warn(
+        `[resource-processor] Could not list prior chunks for cleanup on resource ${resourceId}:`,
+        oldChunksErr.message,
+      );
+    } else {
+      const priorChunkIds = (allResourceChunks ?? [])
+        .filter((c) => c.processing_run_id !== runId)
+        .map((c) => c.id as string);
+
+      if (priorChunkIds.length > 0) {
+        const CLEANUP_BATCH_SIZE = 200;
+        const citedChunkIds = new Set<string>();
+        let refLookupFailed = false;
+
+        for (let i = 0; i < priorChunkIds.length; i += CLEANUP_BATCH_SIZE) {
+          const idBatch = priorChunkIds.slice(i, i + CLEANUP_BATCH_SIZE);
+          const { data: refs, error: refsErr } = await client
+            .from('question_source_refs')
+            .select('chunk_id')
+            .in('chunk_id', idBatch);
+
+          if (refsErr) {
+            refLookupFailed = true;
+            console.warn(
+              `[resource-processor] Skipping stale chunk cleanup on resource ${resourceId} due to ref lookup error:`,
+              refsErr.message,
+            );
+            break;
+          }
+          for (const ref of refs ?? []) {
+            if (ref.chunk_id) citedChunkIds.add(ref.chunk_id as string);
+          }
+        }
+
+        if (!refLookupFailed) {
+          const deletableIds = priorChunkIds.filter(
+            (id) => !citedChunkIds.has(id),
+          );
+          for (let i = 0; i < deletableIds.length; i += CLEANUP_BATCH_SIZE) {
+            const delBatch = deletableIds.slice(i, i + CLEANUP_BATCH_SIZE);
+            const { error: deleteError } = await client
+              .from('resource_chunks')
+              .delete()
+              .eq('resource_id', resourceId)
+              .in('id', delBatch);
+
+            if (deleteError) {
+              console.warn(
+                `[resource-processor] Failed to delete unreferenced stale chunk batch on resource ${resourceId}:`,
+                deleteError.message,
+              );
+            }
+          }
+        }
       }
     }
 

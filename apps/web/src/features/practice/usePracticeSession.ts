@@ -387,17 +387,24 @@ export function usePracticeSession({
 
   const totalCount = questions.length;
   const answeredCount = useMemo(
-    () => questions.filter((q) => Boolean(selectedAnswers[q.id])).length,
-    [questions, selectedAnswers],
+    () =>
+      questions.filter(
+        (q) =>
+          Boolean(selectedAnswers[q.id]) ||
+          Boolean(freeResponseAnswers[q.id]?.trim()),
+      ).length,
+    [freeResponseAnswers, questions, selectedAnswers],
   );
   const flaggedCount = flaggedIds.size;
   const flaggedUnansweredCount = useMemo(() => {
     let count = 0;
     flaggedIds.forEach((id) => {
-      if (!selectedAnswers[id]) count += 1;
+      if (!selectedAnswers[id] && !freeResponseAnswers[id]?.trim()) {
+        count += 1;
+      }
     });
     return count;
-  }, [flaggedIds, selectedAnswers]);
+  }, [flaggedIds, freeResponseAnswers, selectedAnswers]);
   const unvisitedCount = Math.max(0, totalCount - visitedIds.size);
   const completionPercentage =
     totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0;

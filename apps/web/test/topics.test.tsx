@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { INFERENCE_ENGINE_OPTIONS } from '../src/types/domain';
 import { ProjectTopicsPage } from '../src/app/pages/ProjectTopicsPage';
 import { mockDemoModules } from './fixtures/topics';
 
@@ -115,30 +116,13 @@ describe('ProjectTopicsPage', () => {
     ).not.toBeInTheDocument();
 
     expect(screen.getByLabelText(/Parent Module/i)).toBeInTheDocument();
+    // Unwired Bloom Depth and Source Resource dropdowns removed
     expect(
-      screen.getByLabelText(/Pedagogical Depth \(Bloom's Taxonomy\)/i),
-    ).toBeInTheDocument();
-
-    // Verify Bloom's Taxonomy options are standard educational levels
-    expect(screen.getByText(/Level 1: Remember/i)).toBeInTheDocument();
-    expect(screen.getByText(/Level 2: Understand/i)).toBeInTheDocument();
-    expect(screen.getByText(/Level 3: Apply/i)).toBeInTheDocument();
-    expect(screen.queryByText(/concurrency races/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/Distributed protocol design/i),
+      screen.queryByLabelText(/Pedagogical Depth \(Bloom's Taxonomy\)/i),
     ).not.toBeInTheDocument();
-
-    // Verify Primary Corroborating Source is corpus-scoped and not hardcoded to OS textbook
-    const sourceSelect = screen.getByLabelText(
-      /Primary Corroborating Source/i,
-    ) as HTMLSelectElement;
-    expect(sourceSelect).toBeInTheDocument();
-    expect(sourceSelect.textContent).toContain(
-      'All Project Resources (Corpus-wide)',
-    );
-    expect(sourceSelect.textContent).not.toContain(
-      'Silberschatz_OS_Deadlocks_Ch8.pdf',
-    );
+    expect(
+      screen.queryByLabelText(/Primary Corroborating Source/i),
+    ).not.toBeInTheDocument();
 
     // Fill in a custom Linked Lists topic
     fireEvent.change(titleInput, { target: { value: 'Singly Linked Lists' } });
@@ -153,5 +137,35 @@ describe('ProjectTopicsPage', () => {
     // Close drawer
     const closeBtn = screen.getByRole('button', { name: /Close Drawer/i });
     fireEvent.click(closeBtn);
+  });
+
+  it('orders INFERENCE_ENGINE_OPTIONS with local Ollama mistral:latest first', () => {
+    expect(INFERENCE_ENGINE_OPTIONS[0]?.id).toBe('ollama');
+    expect(INFERENCE_ENGINE_OPTIONS[0]?.model).toBe('mistral:latest');
+    expect(
+      INFERENCE_ENGINE_OPTIONS.some((opt) => opt.model.includes('qwen2.5')),
+    ).toBe(false);
+  });
+
+  it('opens the Edit Topic modal and renames a module in place', async () => {
+    renderTopicsPage();
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Edit Module 1: Process Synchronization & Deadlocks/i,
+      }),
+    );
+
+    const nameInput = screen.getByLabelText(/Topic Name/i) as HTMLInputElement;
+    fireEvent.change(nameInput, {
+      target: { value: 'Module 1: Concurrency Foundations' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Module 1: Concurrency Foundations',
+      }),
+    ).toBeInTheDocument();
   });
 });

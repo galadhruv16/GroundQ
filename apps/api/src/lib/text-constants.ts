@@ -13,7 +13,6 @@ export const DISALLOWED_BRANDS = new Set<string>([
   'internet explorer',
   'safari browser',
   'word processor',
-  'operating system',
   'page number',
   'table of contents',
   'all rights reserved',
