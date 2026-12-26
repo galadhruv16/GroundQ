@@ -27,6 +27,7 @@ export function ProjectQuestionsPage({
     <ProjectPipelineShell
       activeStep="questions"
       breadcrumbRootLabel="Workspaces"
+      lockViewportHeight={true}
       numberStyle="padded"
       projectId={resolvedProjectId}
       projectName={qb.project?.name ?? 'Course Workspace'}
@@ -67,7 +68,7 @@ export function ProjectQuestionsPage({
         </div>
       }
     >
-      <main className="flex-1 flex overflow-hidden bg-[#fbf8fc] h-[calc(100vh-100px)]">
+      <main className="flex-1 min-h-0 flex overflow-hidden bg-[#fbf8fc]">
         <QuestionFiltersSidebar
           counts={qb.counts}
           distinctRuns={qb.distinctRuns}
@@ -165,6 +166,7 @@ export function ProjectQuestionsPage({
         isOpen={qb.isTweakDrawerOpen}
         isRegenerating={qb.isRegenerating}
         onBloomChange={qb.setTweakBloom}
+        onCancel={qb.handleCancelRegenerate}
         onClose={() => qb.setIsTweakDrawerOpen(false)}
         onDifficultyChange={qb.setTweakDifficulty}
         onEngineChange={(engine) => {
@@ -187,6 +189,7 @@ export function ProjectQuestionsPage({
         bulkRegenGuidance={qb.bulkRegenGuidance}
         isOpen={qb.isBulkRegenModalOpen}
         isRegenerating={qb.isBulkRegenerating}
+        onCancel={qb.handleCancelBulkRegenerate}
         onClose={() => qb.setIsBulkRegenModalOpen(false)}
         onEngineChange={(engine) => {
           qb.setBulkRegenEngine(engine);

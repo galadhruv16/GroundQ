@@ -43,7 +43,7 @@ export function QuestionFeedList({
   totalQuestions,
 }: QuestionFeedListProps) {
   return (
-    <section className="w-[520px] xl:w-[540px] border-r border-[#e2e8f0] bg-[#fbf8fc] flex flex-col shrink-0 overflow-hidden">
+    <section className="w-[360px] lg:w-[420px] xl:w-[480px] h-full min-h-0 border-r border-[#e2e8f0] bg-[#fbf8fc] flex flex-col shrink-0 overflow-hidden">
       <div className="h-11 px-3.5 border-b border-[#e2e8f0] bg-white flex items-center justify-between shrink-0 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
         <div className="flex items-center space-x-2.5">
           <input
@@ -101,7 +101,7 @@ export function QuestionFeedList({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5">
         {isLoading ? (
           <div className="p-8 text-center text-[#64748b] font-mono text-xs">
             Loading questions from knowledge bank...

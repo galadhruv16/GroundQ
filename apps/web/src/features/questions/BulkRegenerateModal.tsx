@@ -1,15 +1,15 @@
 import { Icon } from '../../app/components/ui';
 import { Modal } from '../../components/ui/Modal';
-import type { InferenceProvider } from '../../types/domain';
 
 export interface BulkRegenerateModalProps {
-  bulkRegenEngine: InferenceProvider;
+  bulkRegenEngine: string;
   bulkRegenError: string | null;
   bulkRegenGuidance: string;
   isOpen: boolean;
   isRegenerating: boolean;
+  onCancel?: () => void;
   onClose: () => void;
-  onEngineChange: (engine: InferenceProvider) => void;
+  onEngineChange: (engine: string) => void;
   onExecute: () => void;
   onGuidanceChange: (val: string) => void;
   selectedCount: number;
@@ -21,6 +21,7 @@ export function BulkRegenerateModal({
   bulkRegenGuidance,
   isOpen,
   isRegenerating,
+  onCancel,
   onClose,
   onEngineChange,
   onExecute,
@@ -110,18 +111,19 @@ export function BulkRegenerateModal({
           <select
             className="w-full bg-white border border-[#cbd5e1] rounded-lg p-2.5 text-xs text-[#0f172a] font-sans focus:border-[#3157d5] focus:outline-none"
             id="bulk-regen-engine-select"
-            onChange={(e) =>
-              onEngineChange(e.target.value as InferenceProvider)
-            }
+            onChange={(e) => onEngineChange(e.target.value)}
             value={bulkRegenEngine}
           >
-            <option value="ollama">
-              🖥️ Local Ollama — Mistral 7B (Default, Offline)
+            <option value="ollama:mistral:latest">
+              🖥️ Local Ollama — Mistral 7B (Default, ~1.5–2.5 min/q on CPU)
             </option>
-            <option value="gemini">
+            <option value="ollama:phi3:latest">
+              ⚡ Local Ollama — Phi-3 3.8B (Fast Offline CPU)
+            </option>
+            <option value="gemini:gemini-flash-lite-latest">
               ⚡ Google Gemini Cloud Turbo (sub-2s latency, high fidelity)
             </option>
-            <option value="groq">
+            <option value="groq:llama-3.3-70b-versatile">
               🚀 Groq Cloud Llama 3.3 70B (14,400 RPD high-speed cloud)
             </option>
           </select>
@@ -148,11 +150,16 @@ export function BulkRegenerateModal({
       <div className="flex items-center justify-end space-x-2.5 pt-3 border-t border-[#e2e8f0]">
         <button
           className="px-4 py-2 rounded-lg text-xs font-medium text-[#64748b] hover:text-[#0f172a] hover:bg-slate-100 transition-colors"
-          disabled={isRegenerating}
-          onClick={onClose}
+          onClick={() => {
+            if (isRegenerating) {
+              onCancel?.();
+            } else {
+              onClose();
+            }
+          }}
           type="button"
         >
-          Cancel
+          {isRegenerating ? 'Cancel Request' : 'Cancel'}
         </button>
         <button
           className="px-5 py-2.5 rounded-lg bg-[#3157d5] hover:bg-[#2544ab] text-white text-xs font-semibold flex items-center space-x-2 shadow-sm transition-all disabled:opacity-60"

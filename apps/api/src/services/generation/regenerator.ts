@@ -1,5 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { normalizeModelTag } from '../../ai/providers/ollama-provider.js';
+import {
+  OllamaProvider,
+  normalizeModelTag,
+} from '../../ai/providers/ollama-provider.js';
+import { env } from '../../config/env.js';
 import { HttpError } from '../../lib/http-error.js';
 import { resolveDefaultModel } from '../../lib/route-helpers.js';
 import {
@@ -122,6 +126,7 @@ export async function regenerateQuestionInPlace(
         difficulty_level_id?: string | null;
         difficulty_levels?: { slug: string };
         id: string;
+        question_text?: string;
         question_source_refs?: Array<{
           chunk_id: string;
           evidence_text: string | null;
@@ -277,11 +282,35 @@ export async function regenerateQuestionInPlace(
   const resolvedModel: string =
     resolvedProvider === 'ollama' ? normalizeModelTag(rawModel) : rawModel;
 
+  if (resolvedProvider === 'ollama' && env.NODE_ENV !== 'test') {
+    const ollamaPreflight = await new OllamaProvider(
+      env.OLLAMA_BASE_URL,
+      resolvedModel,
+    ).checkPreflight(resolvedModel);
+    if (!ollamaPreflight.available) {
+      throw new HttpError(
+        503,
+        'SERVICE_UNAVAILABLE',
+        ollamaPreflight.error || 'Local Ollama service is unavailable.',
+      );
+    }
+  }
+
+  const nextVersionNumber = (curVer?.version_number ?? 1) + 1;
+  const regenSeed = 42 + nextVersionNumber * 997;
+  const isLocal = resolvedProvider === 'ollama';
+
   const blueprint = {
     model_name: resolvedModel,
     model_provider: resolvedProvider,
-    temperature: resolvedProvider === 'ollama' ? 0.2 : 0.15,
+    seed: regenSeed,
+    temperature: isLocal ? 0.2 : 0.15,
   };
+
+  const priorStemsForPrompt = [
+    curVer?.question_text,
+    ...existingPriorItems.map((p) => p.stem),
+  ].filter((s): s is string => Boolean(s && s.trim()));
 
   const chunkPayload = {
     chunk_index: 0,
@@ -296,6 +325,8 @@ export async function regenerateQuestionInPlace(
     blueprint,
     chunk: chunkPayload,
     instructorGuidance,
+    maxExcerptChars: isLocal ? 750 : undefined,
+    priorStems: priorStemsForPrompt,
     target,
     topicName: activeTopicName,
   });
@@ -318,10 +349,11 @@ export async function regenerateQuestionInPlace(
   });
   let maxSimilarity = regenValidation.duplicate.maxSimilarity;
 
+  const maxValRetries = isLocal ? 1 : MAX_VALIDATION_RETRIES;
   let valAttempt = 0;
   while (
     regenValidation.overallResult === 'FAIL' &&
-    valAttempt < MAX_VALIDATION_RETRIES
+    valAttempt < maxValRetries
   ) {
     valAttempt++;
     const failedReasons = regenValidation.checks
@@ -334,12 +366,15 @@ export async function regenerateQuestionInPlace(
       attempt: valAttempt + 1,
       blueprint: {
         ...blueprint,
-        temperature: resolvedProvider === 'ollama' ? 0.2 : 0.25,
+        seed: regenSeed + valAttempt * 313,
+        temperature: isLocal ? 0.25 : 0.25,
       },
       chunk: chunkPayload,
       instructorGuidance: instructorGuidance
         ? `${instructorGuidance} (Ensure the question framing, distractors, and phrasing are completely distinct from existing test items)`
         : 'Ensure the question framing, distractors, and phrasing are completely distinct from existing test items.',
+      maxExcerptChars: isLocal ? 750 : undefined,
+      priorStems: priorStemsForPrompt,
       target,
       topicName: activeTopicName,
       validationFeedback: failedReasons,
@@ -383,12 +418,11 @@ export async function regenerateQuestionInPlace(
     throw new HttpError(
       422,
       'VALIDATION_FAILED',
-      `Regeneration failed validation after ${MAX_VALIDATION_RETRIES} retries: ${reasons}`,
+      `Regeneration failed validation after ${maxValRetries} retries: ${reasons}`,
     );
   }
 
   // 8. Preserve version history: insert a NEW question_versions row instead of mutating in place
-  const nextVersionNumber = (curVer?.version_number ?? 1) + 1;
   const { data: newVersion, error: vInsertErr } = await client
     .from('question_versions')
     .insert({

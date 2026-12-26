@@ -35,7 +35,7 @@ export function QuestionInspectorPane({
 }: QuestionInspectorPaneProps) {
   if (!activeQuestion) {
     return (
-      <section className="flex-1 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
+      <section className="flex-1 min-w-0 h-full min-h-0 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
         <Icon name="search" size={24} />
         <p>
           {totalQuestions === 0
@@ -48,7 +48,7 @@ export function QuestionInspectorPane({
 
   if (!activeQuestion.current_version) {
     return (
-      <section className="flex-1 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
+      <section className="flex-1 min-w-0 h-full min-h-0 bg-white flex flex-col items-center justify-center p-8 text-[#64748b] font-mono text-xs gap-3">
         <div className="w-6 h-6 border-2 border-[#3157d5] border-t-transparent rounded-full animate-spin" />
         <p>
           Question #{String(activeQuestion.sort_order).padStart(2, '0')} details
@@ -68,7 +68,7 @@ export function QuestionInspectorPane({
       : null;
 
   return (
-    <section className="flex-1 bg-white flex flex-col overflow-hidden min-w-[520px]">
+    <section className="flex-1 min-w-0 h-full min-h-0 bg-white flex flex-col overflow-hidden">
       <div className="h-12 border-b border-[#e2e8f0] bg-[#f8fafc] px-5 flex items-center justify-between shrink-0">
         <div className="flex items-center space-x-3">
           <span className="font-serif font-semibold text-base text-[#0f172a]">
@@ -132,7 +132,7 @@ export function QuestionInspectorPane({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-[#fbf8fc]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-5 bg-[#fbf8fc]">
         <div className="p-4 rounded-lg bg-white border border-[#e2e8f0] shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-2.5">
             <span className="text-xs font-mono uppercase tracking-wider text-[#3157d5] font-semibold flex items-center space-x-1.5">

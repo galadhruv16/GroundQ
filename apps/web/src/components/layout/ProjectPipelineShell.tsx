@@ -11,6 +11,7 @@ export interface ProjectPipelineShellProps {
   children?: ReactNode;
   headerCenter?: ReactNode;
   headerRight?: ReactNode;
+  lockViewportHeight?: boolean;
   numberStyle?: 'dot' | 'inline' | 'padded';
   projectId: string;
   projectName?: string;
@@ -80,6 +81,7 @@ export function ProjectPipelineShell({
   children,
   headerCenter,
   headerRight,
+  lockViewportHeight = false,
   numberStyle = 'padded',
   projectId,
   projectName,
@@ -107,7 +109,13 @@ export function ProjectPipelineShell({
   );
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
+    <div
+      className={
+        lockViewportHeight
+          ? 'h-dvh overflow-hidden bg-surface text-on-surface flex flex-col'
+          : 'min-h-screen bg-surface text-on-surface flex flex-col'
+      }
+    >
       <WorkspaceHeader
         breadcrumb={breadcrumb}
         centerSlot={headerCenter}
@@ -117,7 +125,7 @@ export function ProjectPipelineShell({
 
       <nav
         aria-label="Project pipeline navigation"
-        className="bg-surface-container-low border-b border-outline-variant/40 px-4 sm:px-6 print:hidden"
+        className="shrink-0 bg-surface-container-low border-b border-outline-variant/40 px-4 sm:px-6 print:hidden"
       >
         <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4 overflow-x-auto">
           <div className="flex items-center gap-1 py-1.5">

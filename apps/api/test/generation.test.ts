@@ -1,6 +1,9 @@
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as aiProviderModule from '../src/ai/providers/ai-provider.js';
+import * as synthesizerModule from '../src/services/generation/synthesizer.js';
+import * as validatorModule from '../src/services/question-validator.js';
+import { regenerateQuestionInPlace } from '../src/services/generation/regenerator.js';
 import { computeOllamaNumCtx } from '../src/ai/providers/ollama-provider.js';
 import { createApp } from '../src/app.js';
 import {
@@ -459,6 +462,188 @@ describe('generation planner and routes', () => {
       );
       expect(callArgs.prompt).toContain('[GROUNDING] Low grounding alignment');
       expect(callArgs.prompt).toContain('[MCQ_VALIDITY] Only 3 options');
+    });
+
+    it('regenerateQuestionInPlace uses a fresh seed, includes prior question_text, and trims local excerpt to 750 chars', async () => {
+      const synthSpy = vi
+        .spyOn(synthesizerModule, 'synthesizeQuestionItem')
+        .mockResolvedValue({
+          citation_anchor: 'safe sequence verification',
+          explanation: 'Checks safety before granting resources.',
+          options: [
+            { is_correct: true, option_text: 'Verify safe sequence' },
+            { is_correct: false, option_text: 'Disable interrupts' },
+            { is_correct: false, option_text: 'Ignore allocation limits' },
+            { is_correct: false, option_text: 'Preempt all locks' },
+          ],
+          question_type: 'MCQ',
+          stem: 'Given a resource request inside available bounds, analyze why Banker algorithm still simulates a safe sequence.',
+        });
+      vi.spyOn(validatorModule, 'validateQuestionCandidate').mockResolvedValue({
+        checks: [],
+        duplicate: {
+          check: {
+            check_type: 'DUPLICATE',
+            evidence: {},
+            reason: 'Unique',
+            result: 'PASS',
+            score: 0.12,
+          },
+          decision: 'NOT_DUPLICATE',
+          matchedStem: null,
+          matchedVersionId: null,
+          maxSimilarity: 0.12,
+          method: 'lexical_jaccard',
+        },
+        groundingScore: 0.85,
+        overallResult: 'PASS',
+        validatorVersion: 'v1.2.0',
+      });
+      vi.spyOn(validatorModule, 'persistValidationOutcome').mockResolvedValue({
+        validationRunId: 'vr-1',
+      });
+
+      const originalStem = 'Original stem about deadlock safe states';
+      const mockClient = {
+        from: (table: string) => {
+          if (
+            [
+              'bloom_levels',
+              'difficulty_levels',
+              'question_types',
+              'question_styles',
+            ].includes(table)
+          ) {
+            return {
+              select: async () => ({
+                data: [
+                  {
+                    id: `${table}-1`,
+                    slug:
+                      table === 'bloom_levels'
+                        ? 'analyze'
+                        : table === 'difficulty_levels'
+                          ? 'HARD'
+                          : table === 'question_types'
+                            ? 'MCQ'
+                            : 'SCENARIO',
+                  },
+                ],
+                error: null,
+              }),
+            };
+          }
+          if (table === 'questions') {
+            return {
+              select: (fields: string) => {
+                if (fields.includes('generation_run_id')) {
+                  return {
+                    eq: () => ({
+                      eq: () => ({
+                        is: () => ({
+                          maybeSingle: async () => ({
+                            data: {
+                              current_version: {
+                                bloom_levels: { slug: 'analyze' },
+                                difficulty_levels: { slug: 'HARD' },
+                                id: 'v-1',
+                                question_source_refs: [
+                                  {
+                                    chunk_id: 'c-1',
+                                    evidence_text: 'safe sequence',
+                                    id: 'ref-1',
+                                    resource_chunks: {
+                                      id: 'c-1',
+                                      page_number: 1,
+                                      resource_id: 'r-1',
+                                      text: 'Banker algorithm checks safe sequences before allocating resources.',
+                                    },
+                                  },
+                                ],
+                                question_styles: { slug: 'SCENARIO' },
+                                question_text: originalStem,
+                                question_types: { slug: 'MCQ' },
+                                topic_id: 'top-1',
+                                topics: { name: 'Deadlocks' },
+                                version_number: 1,
+                              },
+                              current_version_id: 'v-1',
+                              generation_run_id: null,
+                              id: 'q-1',
+                              project_id: 'p-1',
+                              sort_order: 1,
+                              status: 'AVAILABLE',
+                            },
+                            error: null,
+                          }),
+                        }),
+                      }),
+                    }),
+                  };
+                }
+                return {
+                  eq: () => ({
+                    neq: () => ({
+                      is: async () => ({
+                        data: [
+                          {
+                            current_version: {
+                              id: 'v-other',
+                              question_text: 'Another existing question',
+                            },
+                            id: 'q-other',
+                          },
+                        ],
+                        error: null,
+                      }),
+                    }),
+                  }),
+                };
+              },
+              update: () => ({
+                eq: () => ({
+                  eq: async () => ({ error: null }),
+                }),
+              }),
+            };
+          }
+          if (table === 'question_versions') {
+            return {
+              insert: () => ({
+                select: () => ({
+                  single: async () => ({ data: { id: 'v-2' }, error: null }),
+                }),
+              }),
+            };
+          }
+          if (
+            table === 'question_options' ||
+            table === 'question_source_refs'
+          ) {
+            return {
+              insert: async () => ({ error: null }),
+            };
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      };
+
+      const res = await regenerateQuestionInPlace({
+        client: mockClient as never,
+        modelName: 'mistral:latest',
+        modelProvider: 'ollama',
+        projectId: 'p-1',
+        questionId: 'q-1',
+      });
+
+      expect(res.regenerated).toBe(true);
+      expect(synthSpy).toHaveBeenCalledTimes(1);
+      const args = synthSpy.mock.calls[0]![0];
+      expect(args.blueprint.seed).toBeDefined();
+      expect(args.blueprint.seed).not.toBe(42);
+      expect(args.maxExcerptChars).toBe(750);
+      expect(args.priorStems).toContain(originalStem);
+      expect(args.priorStems).toContain('Another existing question');
     });
   });
 });

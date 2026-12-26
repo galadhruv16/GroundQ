@@ -9,6 +9,9 @@ if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
   );
 }
 
-app.listen(env.API_PORT, () =>
+const server = app.listen(env.API_PORT, () =>
   console.log(`GroundQ API listening on http://localhost:${env.API_PORT}`),
 );
+
+server.requestTimeout = 10 * 60 * 1000;
+server.headersTimeout = 65 * 1000;

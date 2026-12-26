@@ -1,29 +1,38 @@
+import { useEffect, useState } from 'react';
 import { Icon } from '../../app/components/ui';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { BLOOM_LEVELS } from '../../lib/domain-meta';
-import type { InferenceProvider, QuestionItem } from '../../types/domain';
+import type { QuestionItem } from '../../types/domain';
 
 export interface RegenerateTweakDrawerProps {
   isOpen: boolean;
   isRegenerating: boolean;
   onBloomChange: (slug: string) => void;
+  onCancel?: () => void;
   onClose: () => void;
   onDifficultyChange: (diff: string) => void;
-  onEngineChange: (engine: InferenceProvider) => void;
+  onEngineChange: (engine: string) => void;
   onExecute: () => void;
   onGuidanceChange: (val: string) => void;
   tweakBloom: string;
   tweakDifficulty: string;
-  tweakEngine: InferenceProvider;
+  tweakEngine: string;
   tweakError: string | null;
   tweakGuidance: string;
   tweakQuestion: QuestionItem | null;
+}
+
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export function RegenerateTweakDrawer({
   isOpen,
   isRegenerating,
   onBloomChange,
+  onCancel,
   onClose,
   onDifficultyChange,
   onEngineChange,
@@ -36,6 +45,19 @@ export function RegenerateTweakDrawer({
   tweakGuidance,
   tweakQuestion,
 }: RegenerateTweakDrawerProps) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isRegenerating) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isRegenerating]);
+
   useEscapeKey(isOpen && !isRegenerating, onClose);
 
   if (!isOpen || !tweakQuestion) return null;
@@ -201,21 +223,29 @@ export function RegenerateTweakDrawer({
             <select
               className="w-full bg-white border border-[#cbd5e1] rounded-lg p-2.5 text-xs text-[#0f172a] font-sans focus:border-[#3157d5] focus:outline-none shadow-sm"
               id="tweak-engine-select"
-              onChange={(e) =>
-                onEngineChange(e.target.value as InferenceProvider)
-              }
+              onChange={(e) => onEngineChange(e.target.value)}
               value={tweakEngine}
             >
-              <option value="ollama">
-                🖥️ Local Ollama — Mistral 7B (Default, Offline)
+              <option value="ollama:mistral:latest">
+                🖥️ Local Ollama — Mistral 7B (Default, ~1.5–2.5 min on CPU)
               </option>
-              <option value="gemini">
+              <option value="ollama:phi3:latest">
+                ⚡ Local Ollama — Phi-3 3.8B (Fast Offline CPU)
+              </option>
+              <option value="gemini:gemini-flash-lite-latest">
                 ⚡ Google Gemini Cloud Turbo (sub-2s latency, high fidelity)
               </option>
-              <option value="groq">
+              <option value="groq:llama-3.3-70b-versatile">
                 🚀 Groq Cloud Llama 3.3 70B (14,400 RPD high-speed cloud)
               </option>
             </select>
+            {tweakEngine.startsWith('ollama:') && (
+              <p className="text-[11px] text-[#64748b] leading-tight">
+                {tweakEngine === 'ollama:mistral:latest'
+                  ? 'Mistral 7B runs fully offline on CPU (~1.5–2.5 min per regeneration). Switch to Phi-3 3.8B for faster offline drafts, or use Cancel at any time.'
+                  : 'Phi-3 3.8B runs fully offline on CPU with lower latency than 7B models.'}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -249,11 +279,16 @@ export function RegenerateTweakDrawer({
         <div className="h-16 px-6 border-t border-[#e2e8f0] bg-white flex items-center justify-between shrink-0 shadow-[0_-1px_3px_rgba(0,0,0,0.03)]">
           <button
             className="px-4 py-2 rounded-lg text-xs font-medium text-[#64748b] hover:text-[#0f172a] hover:bg-slate-100 transition-colors"
-            disabled={isRegenerating}
-            onClick={onClose}
+            onClick={() => {
+              if (isRegenerating) {
+                onCancel?.();
+              } else {
+                onClose();
+              }
+            }}
             type="button"
           >
-            Cancel
+            {isRegenerating ? 'Cancel Request' : 'Cancel'}
           </button>
           <button
             className="px-5 py-2.5 rounded-lg bg-[#3157d5] hover:bg-[#2544ab] text-white text-xs font-semibold flex items-center space-x-2 shadow-sm transition-all disabled:opacity-60"
@@ -264,7 +299,10 @@ export function RegenerateTweakDrawer({
             {isRegenerating ? (
               <>
                 <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Synthesizing &amp; Checking Uniqueness...</span>
+                <span>
+                  Synthesizing &amp; Checking Uniqueness (
+                  {formatElapsed(elapsedSeconds)})...
+                </span>
               </>
             ) : (
               <>

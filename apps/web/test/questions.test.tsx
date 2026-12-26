@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProjectQuestionsPage } from '../src/app/pages/ProjectQuestionsPage';
 import { QuestionVersionHistoryModal } from '../src/features/questions/QuestionVersionHistoryModal';
+import { RegenerateTweakDrawer } from '../src/features/questions/RegenerateTweakDrawer';
 import { demoQuestions } from './fixtures/questions';
 
 function renderQuestionsPage(
@@ -293,5 +294,64 @@ describe('ProjectQuestionsPage', () => {
     ).toBeInTheDocument();
     const afterCount = screen.getByText(/Questions Synthesized/i).textContent;
     expect(afterCount).not.toBe(beforeCount);
+  });
+
+  it('locks the split-pane layout to viewport height so feed and inspector scroll independently', () => {
+    const { container } = renderQuestionsPage();
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).toContain('h-dvh');
+    expect(shell.className).toContain('overflow-hidden');
+
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.className).toContain('flex-1');
+    expect(main.className).toContain('min-h-0');
+    expect(main.className).toContain('overflow-hidden');
+
+    const sections = main.querySelectorAll(':scope > section');
+    expect(sections).toHaveLength(2);
+    // Left question feed container scrolls internally
+    const feedSection = sections[0] as HTMLElement;
+    const inspectorSection = sections[1] as HTMLElement;
+    expect(feedSection.className).toContain('h-full');
+    expect(feedSection.className).toContain('min-h-0');
+    expect(inspectorSection.className).toContain('flex-1');
+    expect(inspectorSection.className).toContain('min-w-0');
+    expect(inspectorSection.className).toContain('h-full');
+    expect(inspectorSection.className).toContain('min-h-0');
+  });
+
+  it('offers Mistral 7B and Phi-3 3.8B options and keeps Cancel clickable during regeneration', () => {
+    const onCancel = vi.fn();
+    render(
+      <RegenerateTweakDrawer
+        isOpen={true}
+        isRegenerating={true}
+        onBloomChange={() => {}}
+        onCancel={onCancel}
+        onClose={() => {}}
+        onDifficultyChange={() => {}}
+        onEngineChange={() => {}}
+        onExecute={() => {}}
+        onGuidanceChange={() => {}}
+        tweakBloom="analyze"
+        tweakDifficulty="HARD"
+        tweakEngine="ollama:mistral:latest"
+        tweakError={null}
+        tweakGuidance=""
+        tweakQuestion={demoQuestions[0]!}
+      />,
+    );
+
+    const select = screen.getByLabelText(/AI Inference Engine & Model/i);
+    const values = Array.from(select.querySelectorAll('option')).map(
+      (opt) => opt.value,
+    );
+    expect(values).toContain('ollama:mistral:latest');
+    expect(values).toContain('ollama:phi3:latest');
+
+    const cancelBtn = screen.getByRole('button', { name: /Cancel Request/i });
+    expect(cancelBtn).not.toBeDisabled();
+    fireEvent.click(cancelBtn);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

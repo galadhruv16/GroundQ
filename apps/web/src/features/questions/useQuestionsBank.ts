@@ -24,10 +24,19 @@ export interface EditableQuestionOption extends QuestionOption {
 export type QuestionSortOrder =
   'bloom' | 'difficulty' | 'grounding' | 'sequence';
 
-function getProviderModelName(provider: InferenceProvider): string {
-  if (provider === 'gemini') return 'gemini-flash-lite-latest';
-  if (provider === 'groq') return 'llama-3.3-70b-versatile';
-  return 'mistral:latest';
+function parseEngineSelection(value: string): {
+  model: string;
+  provider: InferenceProvider;
+} {
+  const firstColon = value.indexOf(':');
+  if (firstColon !== -1) {
+    const prov = value.slice(0, firstColon) as InferenceProvider;
+    const mod = value.slice(firstColon + 1);
+    if (prov === 'ollama' || prov === 'gemini' || prov === 'groq') {
+      return { model: mod, provider: prov };
+    }
+  }
+  return { model: 'mistral:latest', provider: 'ollama' };
 }
 
 export function useQuestionsBank(
@@ -105,20 +114,32 @@ export function useQuestionsBank(
   const [tweakBloom, setTweakBloom] = useState('analyze');
   const [tweakDifficulty, setTweakDifficulty] = useState('HARD');
   const [tweakGuidance, setTweakGuidance] = useState('');
-  const [tweakEngine, setTweakEngine] = useState<InferenceProvider>('ollama');
+  const [tweakEngine, setTweakEngine] = useState<string>(
+    'ollama:mistral:latest',
+  );
   const [tweakError, setTweakError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
   // Bulk regen modal
   const [isBulkRegenModalOpen, setIsBulkRegenModalOpen] = useState(false);
   const [bulkRegenGuidance, setBulkRegenGuidance] = useState('');
-  const [bulkRegenEngine, setBulkRegenEngine] =
-    useState<InferenceProvider>('ollama');
+  const [bulkRegenEngine, setBulkRegenEngine] = useState<string>(
+    'ollama:mistral:latest',
+  );
   const [bulkRegenError, setBulkRegenError] = useState<string | null>(null);
   const [isBulkRegenerating, setIsBulkRegenerating] = useState(false);
 
   const selectedIdRef = useRef(selectedQuestionId);
   selectedIdRef.current = selectedQuestionId;
+  const tweakAbortRef = useRef<AbortController | null>(null);
+  const bulkRegenAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      tweakAbortRef.current?.abort();
+      bulkRegenAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     setShowAnswer(false);
@@ -537,17 +558,40 @@ export function useQuestionsBank(
         q.current_version?.difficulty_levels?.slug?.toUpperCase() || 'HARD',
       );
       setTweakGuidance('');
-      setTweakEngine('ollama');
+      setTweakEngine('ollama:mistral:latest');
       setTweakError(null);
       setIsTweakDrawerOpen(true);
     },
     [showToast],
   );
 
+  const handleCancelRegenerate = useCallback(() => {
+    if (tweakAbortRef.current) {
+      tweakAbortRef.current.abort();
+      tweakAbortRef.current = null;
+    }
+    setIsRegenerating(false);
+    setTweakError(null);
+  }, []);
+
+  const handleCancelBulkRegenerate = useCallback(() => {
+    if (bulkRegenAbortRef.current) {
+      bulkRegenAbortRef.current.abort();
+      bulkRegenAbortRef.current = null;
+    }
+    setIsBulkRegenerating(false);
+    setBulkRegenError(null);
+  }, []);
+
   const handleExecuteRegenerate = useCallback(async () => {
     if (!tweakQuestion) return;
+    tweakAbortRef.current?.abort();
+    const controller = new AbortController();
+    tweakAbortRef.current = controller;
     setIsRegenerating(true);
     setTweakError(null);
+    const { model: resolvedModel, provider: resolvedProvider } =
+      parseEngineSelection(tweakEngine);
     try {
       if (
         projectId &&
@@ -561,10 +605,11 @@ export function useQuestionsBank(
               bloom_slug: tweakBloom,
               difficulty_slug: tweakDifficulty,
               instructor_guidance: tweakGuidance.trim() || undefined,
-              model_name: getProviderModelName(tweakEngine),
-              model_provider: tweakEngine,
+              model_name: resolvedModel,
+              model_provider: resolvedProvider,
             }),
             method: 'POST',
+            signal: controller.signal,
           },
         );
 
@@ -615,10 +660,17 @@ export function useQuestionsBank(
       );
       setIsTweakDrawerOpen(false);
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        showToast('Regeneration cancelled.', 'info');
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Regeneration failed';
       setTweakError(msg);
       showToast(msg, 'error');
     } finally {
+      if (tweakAbortRef.current === controller) {
+        tweakAbortRef.current = null;
+      }
       setIsRegenerating(false);
     }
   }, [
@@ -646,8 +698,13 @@ export function useQuestionsBank(
       return;
     }
 
+    bulkRegenAbortRef.current?.abort();
+    const controller = new AbortController();
+    bulkRegenAbortRef.current = controller;
     setIsBulkRegenerating(true);
     setBulkRegenError(null);
+    const { model: resolvedModel, provider: resolvedProvider } =
+      parseEngineSelection(bulkRegenEngine);
     try {
       const realIds = eligible
         .map((q) => q.id)
@@ -659,11 +716,12 @@ export function useQuestionsBank(
           {
             body: JSON.stringify({
               instructor_guidance: bulkRegenGuidance.trim() || undefined,
-              model_name: getProviderModelName(bulkRegenEngine),
-              model_provider: bulkRegenEngine,
+              model_name: resolvedModel,
+              model_provider: resolvedProvider,
               question_ids: realIds,
             }),
             method: 'POST',
+            signal: controller.signal,
           },
         );
 
@@ -700,11 +758,18 @@ export function useQuestionsBank(
         'success',
       );
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        showToast('Bulk regeneration cancelled.', 'info');
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Bulk regeneration failed';
       setBulkRegenError(msg);
       showToast(msg, 'error');
     } finally {
+      if (bulkRegenAbortRef.current === controller) {
+        bulkRegenAbortRef.current = null;
+      }
       setIsBulkRegenerating(false);
     }
   }, [
@@ -993,6 +1058,8 @@ export function useQuestionsBank(
     filteredQuestions,
     handleArchiveQuestion,
     handleBulkAccept,
+    handleCancelBulkRegenerate,
+    handleCancelRegenerate,
     handleExecuteBulkRegenerate,
     handleExecuteRegenerate,
     handleOpenEditModal,

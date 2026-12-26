@@ -64,7 +64,7 @@ export function QuestionFiltersSidebar({
   verifiedOnly,
 }: QuestionFiltersSidebarProps) {
   return (
-    <aside className="w-[280px] border-r border-[#e2e8f0] bg-white flex flex-col shrink-0 overflow-y-auto">
+    <aside className="w-[230px] xl:w-[260px] h-full min-h-0 border-r border-[#e2e8f0] bg-white flex flex-col shrink-0 overflow-y-auto overscroll-contain">
       <div className="p-3 border-b border-[#e2e8f0]">
         <div className="relative">
           <input

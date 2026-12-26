@@ -69,10 +69,10 @@ export async function evaluateSemanticDuplicate(params: {
 
     if (candidateEmbedding) {
       method = 'embedding_cosine';
-      const recentSlice = scoredPrior.slice(-20);
+      const recentSlice = scoredPrior.slice(-6);
       const topLexical = [...scoredPrior]
         .sort((a, b) => b.lexical - a.lexical)
-        .slice(0, 8);
+        .slice(0, 6);
       const toEmbedSet = new Set([...recentSlice, ...topLexical]);
 
       for (const entry of toEmbedSet) {
